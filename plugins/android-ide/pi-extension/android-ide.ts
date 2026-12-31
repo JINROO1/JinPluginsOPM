@@ -1,14 +1,60 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { openSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const CS_PID_FILE = "/tmp/om-code-server.pid";
 const CS_LOG_FILE = "/tmp/om-code-server.log";
+const PI_AGENT_DIR = "/root/.pi/agent";
+const BANSOS_STATE_FILE = join(PI_AGENT_DIR, "pi-bansos-relay-state.json");
+const BANSOS_MODELS_FILE = join(PI_AGENT_DIR, "bansos-models.json");
 const MAX_OUTPUT = 12_000;
+
+interface BansosState {
+  enabled?: boolean;
+  url?: string;
+  relays?: Array<{ url: string; label?: string; auth?: string; addedAt?: string }>;
+  statusBar?: "shown" | "hidden";
+  warp?: {
+    enabled?: boolean;
+    autoHop?: boolean;
+    proactive?: boolean;
+    proxyUrl?: string;
+    maxHops?: number;
+  };
+  [key: string]: unknown;
+}
+
+function readBansosState(): BansosState {
+  try {
+    if (existsSync(BANSOS_STATE_FILE)) {
+      return JSON.parse(readFileSync(BANSOS_STATE_FILE, "utf8")) as BansosState;
+    }
+  } catch {
+    // ignore corrupt state
+  }
+  return {};
+}
+
+function updateBansosState(mutate: (s: BansosState) => BansosState): BansosState {
+  const next = mutate(readBansosState());
+  mkdirSync(PI_AGENT_DIR, { recursive: true });
+  const tmp = `${BANSOS_STATE_FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, BANSOS_STATE_FILE);
+  return next;
+}
+
+function formatBansosState(s: BansosState): string {
+  const w = s.warp || {};
+  const relayLabel = s.enabled ? `ON${s.url ? ` (${s.url})` : " (no URL yet — set in settings or /bansos deploy)"}` : "OFF";
+  const warpLabel = w.enabled
+    ? `ON (autoHop=${w.autoHop !== false ? "ON" : "OFF"}, proactive=${w.proactive !== false ? "ON" : "OFF"})`
+    : "OFF";
+  return `pi-bansos: relay=${relayLabel} | warp=${warpLabel}`;
+}
 
 function trimOutput(text: string, fromEnd = true): string {
   if (text.length <= MAX_OUTPUT) return text;
@@ -137,8 +183,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "android_status",
     label: "Android Toolchain Status",
-    description: "Run android-doctor to inspect JDK, Android SDK, NDK, aapt2, apksigner, adb, Gradle, Kotlin, Node, Pi, Bansos Router, code-server, debug keystore, and aapt2 override.",
-    promptSnippet: "Check installed Android SDK/NDK/IDE/Bansos toolchain status",
+    description: "Run android-doctor to inspect JDK, Android SDK, NDK, aapt2, apksigner, adb, Gradle, Kotlin, Node, Pi, pi-bansos (WARP/relay), code-server, debug keystore, and aapt2 override.",
+    promptSnippet: "Check installed Android SDK/NDK/IDE/pi-bansos toolchain status",
     parameters: Type.Object({}),
     async execute(_id, _params, _signal, _onUpdate, ctx) {
       const res = await runCmd("android-doctor", [], ctx.cwd, 30_000);
@@ -276,98 +322,86 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "android_ide_control",
-    label: "Control code-server & Bansos Router",
-    description: "Start, stop, or inspect the local code-server browser IDE (127.0.0.1:8080) and bansos-router daemon/relay (127.0.0.1:17070).",
-    promptSnippet: "Start, stop, or check code-server IDE, bansos-router, and bansos relay",
+    label: "Control code-server & pi-bansos",
+    description: "Start, stop, or inspect the local code-server browser IDE (127.0.0.1:8080) and pi-bansos relay/WARP state.",
+    promptSnippet: "Start, stop, or check code-server IDE and pi-bansos relay/WARP state",
     parameters: Type.Object({
       action: StringEnum([
         "status",
         "start_ide",
         "stop_ide",
-        "start_bansos",
         "bansos_models",
         "relay_status",
         "relay_on",
         "relay_off",
         "relay_use",
+        "warp_on",
+        "warp_off",
       ] as const),
       folder: Type.Optional(Type.String({ description: "Project folder for code-server (default: current cwd)" })),
       port: Type.Optional(Type.Number({ description: "Port for code-server (default: 8080)" })),
       auth: Type.Optional(StringEnum(["none", "password"] as const, { description: "Auth mode for code-server" })),
-      relayUrl: Type.Optional(Type.String({ description: "User-owned relay URL for relay_use (e.g. https://your-relay.example)" })),
+      relayUrl: Type.Optional(Type.String({ description: "User-owned relay URL for relay_use (e.g. https://your-relay.workers.dev)" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
       if (params.action === "start_ide") {
         const dir = params.folder ? resolve(ctx.cwd, params.folder) : ctx.cwd;
-        const msg = startCodeServer(dir, params.port || 8080, params.auth || "none");
-        return { content: [{ type: "text", text: msg }], details: {} };
+        return { content: [{ type: "text", text: startCodeServer(dir, params.port || 8080, params.auth || "none") }], details: {} };
       }
       if (params.action === "stop_ide") {
         return { content: [{ type: "text", text: stopCodeServer() }], details: {} };
       }
-      if (params.action === "start_bansos") {
-        const res = await runCmd("bansos", ["start", "--bg"], ctx.cwd, 20_000);
-        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}\nDashboard: http://127.0.0.1:17070` }], details: {} };
-      }
       if (params.action === "bansos_models") {
-        const res = await runCmd("bansos", ["models"], ctx.cwd, 20_000);
-        return { content: [{ type: "text", text: res.output || "(no models)" }], details: {} };
-      }
-      if (params.action === "relay_status") {
-        const res = await runCmd("bansos", ["relay", "status"], ctx.cwd, 15_000);
-        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || "(no output)"}` }], details: { exitCode: res.code } };
+        if (!existsSync(BANSOS_MODELS_FILE)) {
+          return { content: [{ type: "text", text: "No cached model catalog yet. Open /bansos inside Pi to refresh." }], details: {} };
+        }
+        return { content: [{ type: "text", text: trimOutput(readFileSync(BANSOS_MODELS_FILE, "utf8"), false) }], details: {} };
       }
       if (params.action === "relay_on") {
-        const res = await runCmd("bansos", ["relay", "on"], ctx.cwd, 15_000);
-        return {
-          content: [{
-            type: "text",
-            text: `Exit ${res.code}\n${res.output || (res.code === 0 ? "Relay enabled." : "No relay URL configured yet. Use relay_use with your relay URL.")}`,
-          }],
-          details: { exitCode: res.code },
-        };
+        const next = updateBansosState((s) => ({ ...s, enabled: true }));
+        return { content: [{ type: "text", text: formatBansosState(next) }], details: { exitCode: 0 } };
       }
       if (params.action === "relay_off") {
-        const res = await runCmd("bansos", ["relay", "off"], ctx.cwd, 15_000);
-        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || "Relay disabled."}` }], details: { exitCode: res.code } };
+        const next = updateBansosState((s) => ({ ...s, enabled: false }));
+        return { content: [{ type: "text", text: formatBansosState(next) }], details: { exitCode: 0 } };
       }
       if (params.action === "relay_use") {
         const url = (params.relayUrl || "").trim();
         if (!url || (!url.startsWith("https://") && !url.startsWith("http://"))) {
-          return {
-            content: [{ type: "text", text: "Provide a valid http(s):// relayUrl for relay_use." }],
-            details: { exitCode: 1 },
-          };
+          return { content: [{ type: "text", text: "Provide a valid http(s):// relayUrl for relay_use." }], details: { exitCode: 1 } };
         }
-        const res = await runCmd("bansos", ["relay", "use", url], ctx.cwd, 15_000);
-        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || `Relay set to ${url}`}` }], details: { exitCode: res.code } };
+        const next = updateBansosState((s) => {
+          const relays = Array.isArray(s.relays) ? [...s.relays] : [];
+          if (!relays.some((r) => r && r.url === url)) relays.push({ url, label: "agent" });
+          return { ...s, enabled: true, url, relays };
+        });
+        return { content: [{ type: "text", text: formatBansosState(next) }], details: { exitCode: 0 } };
+      }
+      if (params.action === "warp_on") {
+        const next = updateBansosState((s) => ({
+          ...s,
+          warp: { ...(s.warp || {}), enabled: true, autoHop: true, proactive: true },
+        }));
+        return { content: [{ type: "text", text: formatBansosState(next) }], details: { exitCode: 0 } };
+      }
+      if (params.action === "warp_off") {
+        const next = updateBansosState((s) => ({
+          ...s,
+          warp: { ...(s.warp || {}), enabled: false, autoHop: false, proactive: false },
+        }));
+        return { content: [{ type: "text", text: formatBansosState(next) }], details: { exitCode: 0 } };
       }
       const cs = getCodeServerStatus();
-      const bs = spawnSync("bansos", ["status"], { encoding: "utf8" });
-      const rs = spawnSync("bansos", ["relay", "status"], { encoding: "utf8" });
-      let piBansosLine = "missing state";
-      try {
-        const stPath = "/root/.pi/agent/pi-bansos-relay-state.json";
-        if (existsSync(stPath)) {
-          const st = JSON.parse(readFileSync(stPath, "utf8"));
-          const w = st?.warp || {};
-          piBansosLine = `warp=${w.enabled ? "ON" : "OFF"} (autoHop=${w.autoHop !== false ? "ON" : "OFF"}, proactive=${w.proactive !== false ? "ON" : "OFF"}) | relay=${st?.enabled ? "ON" : "OFF"}${st?.url ? ` (${st.url})` : " (no URL yet)"}`;
-        }
-      } catch {
-        piBansosLine = "unreadable state";
-      }
-      return {
-        content: [{
-          type: "text",
-          text: `code-server: ${cs.running ? `RUNNING (pid=${cs.pid})` : "STOPPED"}\nbansos-router: ${(bs.stdout || bs.stderr || "unknown").trim()}\nbansos-relay: ${(rs.stdout || rs.stderr || "unknown").trim()}\npi-bansos: ${piBansosLine}`,
-        }],
-        details: {},
-      };
+      const st = readBansosState();
+      const text = params.action === "relay_status"
+        ? formatBansosState(st)
+        : `code-server: ${cs.running ? `RUNNING (pid=${cs.pid})` : "STOPPED"}\n${formatBansosState(st)}`;
+      return { content: [{ type: "text", text }], details: {} };
     },
   });
 
   pi.registerCommand("android", {
-    description: "Show Android IDE toolchain, code-server and bansos-router status",
+    description: "Show Android IDE toolchain, code-server and pi-bansos status",
     handler: async (_args, ctx) => {
       const res = await runCmd("android-doctor", [], ctx.cwd, 30_000);
       const cs = getCodeServerStatus();

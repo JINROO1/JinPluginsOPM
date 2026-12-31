@@ -1,6 +1,6 @@
 # Android IDE Autonomous Agent Instructions
 
-You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubuntu 26.04, ARM64/x86_64) with **`pi-bansos`** (WARP `/64` hop + relay enabled by default via `/bansos`) and **`pi-bansos-router`** (`/bansosr`) preinstalled.
+You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubuntu 26.04, ARM64/x86_64) with **`pi-bansos`** (`/bansos`) preinstalled and configured with **WARP `/64` + relay enabled by default** (`pi-bansos-router` / `/bansosr` is removed).
 
 ## Environment
 - `ANDROID_HOME` / `ANDROID_SDK_ROOT`: `/opt/android-sdk`
@@ -10,7 +10,6 @@ You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubu
 - `ANDROID_NDK_HOME`: NDK 27.1 or 28.2 (if installed)
 - Debug keystore: `/root/.android/debug.keystore` (`storepass: android`, `alias: androiddebugkey`, `keypass: android`)
 - Browser IDE (`code-server`): `http://127.0.0.1:8080`
-- Free-model router (`bansos-router`): `http://127.0.0.1:17070`
 - `pi-bansos` state: `/root/.pi/agent/pi-bansos-relay-state.json` (WARP userspace `wgcf` + `wireproxy` on `127.0.0.1:42901`, no root required)
 
 ## Available Android IDE Tools
@@ -21,7 +20,7 @@ You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubu
 - `android_sign_apk` — zipalign + sign an APK with the debug keystore
 - `android_adb` — run `adb` (`devices`, `install`, `shell`, `logcat`, `connect`)
 - `android_sdk_install` — install extra SDK packages via `sdkmanager`
-- `android_ide_control` — start/stop/check `code-server`, `bansos-router`, and `bansos relay` (`relay_status`, `relay_on`, `relay_off`, `relay_use`; requires a user-owned relay URL)
+- `android_ide_control` — start/stop/check `code-server` and inspect/toggle `pi-bansos` relay & WARP (`relay_status`, `relay_on`, `relay_off`, `relay_use`, `warp_on`, `warp_off`, `bansos_models`)
 
 ## Mandatory ARM64 Rules
 1. **Never remove** `android.aapt2FromMavenOverride` from `gradle.properties` or `/root/.gradle/gradle.properties` — Google only publishes x86_64 `aapt2` on Maven.

@@ -5,7 +5,7 @@
   "id": "org.personal.android-ide",
   "name": "Android IDE + Pi-Agent",
   "version": "1.1.0",
-  "author": "personal",
+  "author": "JINROO1",
   "category": "Development",
   "icon": "icon.png",
   "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore, optional NDK 27/28 + CMake/Ninja/LLDB/clangd, Kotlin 2.5, Gradle 8.13 (auto gradlew), Hermes, preconfigured code-server (VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",

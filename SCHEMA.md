@@ -13,7 +13,7 @@ Resumen de las reglas reales que aplica `OmPackageSecurity.kt` en OpenManager pa
 │   ├── manifest.json     # obligatorio
 │   ├── icon.png          # opcional
 │   └── icons/*.png|webp  # iconos personalizados para cada slot
-├── dist/                 # generado por scripts/build_registry.py
+├── packages/                 # generado por scripts/build_registry.py
 ├── registry.json         # generado por scripts/build_registry.py
 └── scripts/build_registry.py
 ```

@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate and build dist/ + registry.json
+      - name: Validate and build packages/ + registry.json
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
@@ -44,10 +44,10 @@ jobs:
       - name: Commit updated registry and packages
         if: github.event_name != 'pull_request'
         run: |
-          if git status --porcelain dist registry.json | grep -q .; then
+          if git status --porcelain packages registry.json | grep -q .; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add dist registry.json
+            git add packages registry.json
             git commit -m "chore: rebuild registry.json and packages [skip ci]"
             git push
           else

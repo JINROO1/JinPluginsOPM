@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "name": "Personal OpenManager Plugins",
+  "name": "JinPluginsOPM",
   "description": "Personal plugins (.omplugin) and themes (.omtheme) for OpenManager",
-  "homepage": "https://github.com/OWNER/REPO",
+  "homepage": "https://github.com/JINROO1/JinPluginsOPM",
   "items": [],
   "tools": [
     {
@@ -10,11 +10,11 @@
       "id": "org.personal.android-ide",
       "name": "Android IDE + Pi-Agent",
       "version": "1.1.0",
-      "author": "personal",
+      "author": "JINROO1",
       "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore, optional NDK 27/28 + CMake/Ninja/LLDB/clangd, Kotlin 2.5, Gradle 8.13 (auto gradlew), Hermes, preconfigured code-server (VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",
-      "downloadUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/dist/android-ide-1.1.0.omplugin",
-      "sha256": "6e4038539bc2f240828211d9ea341aef560822d5f1a4b0a6285e691544519286",
-      "sizeBytes": 35176,
+      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-1.1.0.omplugin",
+      "sha256": "b7f4d2ff4d65d7c6c5340921391bca0104b22590ace9dbd5993ccfaf84827547",
+      "sizeBytes": 35175,
       "permissions": [
         "terminal.exec",
         "file.read",
@@ -25,7 +25,7 @@
         "android-ide"
       ],
       "category": "Development",
-      "iconUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/plugins/android-ide/icon.png?v=e656b3f0",
+      "iconUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/plugins/android-ide/icon.png?v=e656b3f0",
       "settings": [
         {
           "key": "all_storage",

@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Validate, package and index a personal OpenManager plugins/themes repository.
 
-Matches OpenManager's actual runtime checks (OmPackageSecurity.kt), including
-all 5 permissions, all 4 runners, `tool` packages (linux/system/android), and
-`.omtheme` packages. Auto-detects the GitHub repository from GITHUB_REPOSITORY
-or `git remote get-url origin`.
+Outputs `.omplugin` / `.omtheme` archives into `packages/` (so they never collide
+with Vite's gitignored `dist/` directory) and writes `registry.json` at the repo root.
 """
 import argparse
 import hashlib
@@ -19,10 +17,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
-DIST = ROOT / "dist"
+PACKAGES = ROOT / "packages"
 REGISTRY = ROOT / "registry.json"
 
 SCHEMA_VERSION = 1
+DEFAULT_REPO = "JINROO1/JinPluginsOPM"
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 PLUGIN_MAX_ENTRIES = 64
 PLUGIN_MAX_BYTES = 8 * 1024 * 1024
@@ -354,7 +353,7 @@ def detect_repo() -> str:
             return f"{m.group(1)}/{m.group(2)}"
     except Exception:
         pass
-    return "OWNER/REPO"
+    return DEFAULT_REPO
 
 
 def detect_branch() -> str:
@@ -363,7 +362,7 @@ def detect_branch() -> str:
 
 def build_all(repo: str, branch: str, repo_name: str, repo_desc: str):
     raw_base = f"https://raw.githubusercontent.com/{repo}/{branch}/"
-    dist_base = raw_base + "dist/"
+    packages_base = raw_base + "packages/"
     registry = {
         "schemaVersion": SCHEMA_VERSION,
         "name": repo_name,
@@ -406,7 +405,7 @@ def build_all(repo: str, branch: str, repo_name: str, repo_desc: str):
                 "version": m["version"],
                 "author": m.get("author", ""),
                 "description": m.get("description", ""),
-                "downloadUrl": dist_base + fname,
+                "downloadUrl": packages_base + fname,
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "sizeBytes": len(data),
                 "permissions": m.get("permissions", []) if fmt == "omplugin" else [],
@@ -445,17 +444,17 @@ def build_all(repo: str, branch: str, repo_name: str, repo_desc: str):
 
 def main():
     parser = argparse.ArgumentParser(description="Validate, package and index OpenManager plugins and themes.")
-    parser.add_argument("--repo", default=None, help="GitHub owner/repo (auto-detected from git remote or GITHUB_REPOSITORY)")
+    parser.add_argument("--repo", default=None, help=f"GitHub owner/repo (default: {DEFAULT_REPO})")
     parser.add_argument("--branch", default=None, help="Branch name (default: GITHUB_REF_NAME or main)")
-    parser.add_argument("--name", default="Personal OpenManager Plugins", help="Repository display name in OpenManager")
+    parser.add_argument("--name", default="JinPluginsOPM", help="Repository display name in OpenManager")
     parser.add_argument("--description", default="Personal plugins (.omplugin) and themes (.omtheme) for OpenManager", help="Repository description")
-    parser.add_argument("--check", action="store_true", help="Verify dist/ and registry.json are up to date without writing")
+    parser.add_argument("--check", action="store_true", help="Verify packages/ and registry.json are up to date without writing")
     args = parser.parse_args()
 
     repo = args.repo or detect_repo()
     branch = args.branch or detect_branch()
     packages, registry = build_all(repo, branch, args.name, args.description)
-    outputs = {DIST / name: data for name, data in packages.items()}
+    outputs = {PACKAGES / name: data for name, data in packages.items()}
     outputs[REGISTRY] = (json.dumps(registry, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
     if args.check:
@@ -468,7 +467,7 @@ def main():
             print("Out of date: " + ", ".join(stale), file=sys.stderr)
             return 1
     else:
-        DIST.mkdir(exist_ok=True)
+        PACKAGES.mkdir(exist_ok=True)
         for path, data in outputs.items():
             path.write_bytes(data)
 

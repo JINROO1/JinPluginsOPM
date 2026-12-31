@@ -12,7 +12,9 @@ JINROO1/JinPluginsOPM
 
 | Plugin | Versión | Tipo | OpenManager mín. |
 | :--- | :---: | :---: | :---: |
-| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.2.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) |
+| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.4.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) |
+
+> Nota sobre **WARP y relay**: desde `1.4.0` se instalan juntos `pi-bansos` (`/bansos`, motor WARP `/64` con `wgcf` + `wireproxy` sin root y relay) y `pi-bansos-router` (`/bansosr`, daemon `bansos-router`). Ambos **Activar WARP en pi-bansos** y **Activar relay de Bansos** vienen activos por defecto. Como no incluyen un relay público integrado, introduce tu propia URL en los ajustes (o ejecuta `/bansos deploy` / `bansos relay use <URL>`).
 
 ## Cómo añadir nuevos plugins o temas
 

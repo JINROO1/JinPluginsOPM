@@ -9,12 +9,12 @@
       "format": "omplugin",
       "id": "org.personal.android-ide",
       "name": "Android IDE + Pi-Agent",
-      "version": "1.2.0",
+      "version": "1.4.0",
       "author": "JINROO1",
-      "description": "Autonomous Android IDE inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore, optional NDK 27/28 + CMake/Ninja/LLDB/clangd, Kotlin 2.5, Gradle 8.13, Hermes, preconfigured code-server, Node.js 22 LTS, bansos-router + pi-bansos-router, and Pi-Agent with a native Android IDE extension to create, build, inspect, sign, and debug apps autonomously.",
-      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-1.2.0.omplugin",
-      "sha256": "4df6a506a4f8677f0f35268a923919d8e0a24d522851db6a7bee424914c5b98e",
-      "sizeBytes": 36704,
+      "description": "Autonomous Android IDE in Ubuntu 26.04 with OpenJDK, ARM64 Android SDK, optional NDK 27/28 + clangd, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relay ON by default) & pi-bansos-router.\n\nCommands (16):\n• android-ide [dir] [port] [auth] — Launch code-server IDE + bansos-router.\n• android-pi [--auto] — Open Pi-Agent with pi-bansos (WARP) & Android tools.\n• android-new <name> <pkg> [api] — Scaffold Kotlin/Gradle project ready for ARM64.\n• android-build [task] [flags] — Run Gradle task (default assembleDebug).\n• android-sign <file.apk> — Zipalign & sign APK with debug keystore.\n• android-env [--version|--relay|cmd] — Shell, version, relay & WARP sync.\n• android-doctor — Check SDK, NDK, Java, Pi, WARP, relay & code-server.\n• pi — Pi-Agent CLI (/bansos warp, /bansosr).\n• bansos — Free-model router & relay CLI (relay on/off/use/status).\n• adb — Android Debug Bridge (devices, install, shell, logcat).\n• aapt2 — Compile/inspect Android resources & APK metadata.\n• apksigner — Sign & verify APK signatures.\n• gradle — Gradle 8.13 build system.\n• kotlinc — Standalone Kotlin 2.5 compiler.\n• sdkmanager — Install/update Android SDK packages.\n• code-server — Browser-based VS Code IDE.\n\nNote: WARP (wgcf + wireproxy) runs rootless on first use. No public relay is bundled; set Relay URL or run /bansos deploy.",
+      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-1.4.0.omplugin",
+      "sha256": "1891e8030d521c3480bb84d718a6127787fe5ffe943bdf85bb1f0aed4759561c",
+      "sizeBytes": 49079,
       "permissions": [
         "terminal.exec",
         "file.read",
@@ -136,11 +136,47 @@
           "defaultValue": "",
           "description": "Optional apt packages separated by spaces.",
           "reinstall": true
+        },
+        {
+          "key": "bansos_relay_enabled",
+          "title": "Enable Bansos relay",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "ON by default. Turns on bansos relay automatically whenever a Relay URL is configured (below or via bansos relay use <URL>)."
+        },
+        {
+          "key": "bansos_relay_url",
+          "title": "Bansos relay URL",
+          "type": "string",
+          "defaultValue": "",
+          "description": "Your own bansos-router relay URL (https://...). Required for relay egress because bansos-router includes no public relay. Applied immediately."
+        },
+        {
+          "key": "bansos_warp_enabled",
+          "title": "Enable WARP (pi-bansos)",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "ON by default. Enables userspace Cloudflare WARP /64 hop (wgcf + wireproxy, no root) with auto-hop and proactive rotation in pi-bansos. Applied immediately."
         }
       ],
       "translations": {
+        "en": {
+          "description": "Autonomous Android IDE in Ubuntu 26.04 with OpenJDK, ARM64 Android SDK, optional NDK 27/28 + clangd, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relay ON by default) & pi-bansos-router.\n\nCommands (16):\n• android-ide [dir] [port] [auth] — Launch code-server IDE + bansos-router.\n• android-pi [--auto] — Open Pi-Agent with pi-bansos (WARP) & Android tools.\n• android-new <name> <pkg> [api] — Scaffold Kotlin/Gradle project ready for ARM64.\n• android-build [task] [flags] — Run Gradle task (default assembleDebug).\n• android-sign <file.apk> — Zipalign & sign APK with debug keystore.\n• android-env [--version|--relay|cmd] — Shell, version, relay & WARP sync.\n• android-doctor — Check SDK, NDK, Java, Pi, WARP, relay & code-server.\n• pi — Pi-Agent CLI (/bansos warp, /bansosr).\n• bansos — Free-model router & relay CLI (relay on/off/use/status).\n• adb — Android Debug Bridge (devices, install, shell, logcat).\n• aapt2 — Compile/inspect Android resources & APK metadata.\n• apksigner — Sign & verify APK signatures.\n• gradle — Gradle 8.13 build system.\n• kotlinc — Standalone Kotlin 2.5 compiler.\n• sdkmanager — Install/update Android SDK packages.\n• code-server — Browser-based VS Code IDE.\n\nNote: WARP (wgcf + wireproxy) runs rootless on first use. No public relay is bundled; set Relay URL or run /bansos deploy."
+        },
         "es": {
-          "description": "IDE Android autónomo en Ubuntu 26.04: OpenJDK, Android SDK ARM64 (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore, NDK 27/28 + clangd opcional, Kotlin 2.5, Gradle 8.13, Hermes, code-server preconfigurado, Node.js 22 LTS, bansos-router + pi-bansos-router, y Pi-Agent con extensión nativa para crear, compilar, inspeccionar, firmar y depurar apps Android de forma autónoma."
+          "description": "IDE Android autónomo en Ubuntu 26.04 con OpenJDK, Android SDK ARM64, NDK 27/28 + clangd opcional, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relay activos por defecto) y pi-bansos-router.\n\nComandos (16):\n• android-ide [carpeta] [puerto] [auth] — Abre code-server IDE y bansos-router.\n• android-pi [--auto] — Abre Pi-Agent con pi-bansos (WARP) y herramientas Android.\n• android-new <nombre> <paquete> [api] — Crea proyecto Kotlin/Gradle listo para ARM64.\n• android-build [tarea] [flags] — Compila con Gradle (por defecto assembleDebug).\n• android-sign <archivo.apk> — Alinea y firma el APK con la clave debug.\n• android-env [--version|--relay|cmd] — Consola, versión, relay y WARP.\n• android-doctor — Verifica SDK, NDK, Java, Pi, WARP, relay y code-server.\n• pi — CLI autónoma Pi-Agent (/bansos warp, /bansosr).\n• bansos — Router y relay de modelos gratuitos (relay on/off/use/status).\n• adb — Android Debug Bridge (dispositivos, instalar, shell, logcat).\n• aapt2 — Compila e inspecciona recursos Android y metadatos APK.\n• apksigner — Firma y verifica certificados de APK.\n• gradle — Sistema de compilación Gradle 8.13.\n• kotlinc — Compilador independiente Kotlin 2.5.\n• sdkmanager — Instala o actualiza paquetes del SDK de Android.\n• code-server — IDE VS Code accesible desde el navegador.\n\nNota: WARP (wgcf + wireproxy) funciona sin root. No incluye relay público; pon tu URL en ajustes o usa /bansos deploy."
+        },
+        "pt": {
+          "description": "IDE Android autônomo no Ubuntu 26.04 com OpenJDK, Android SDK ARM64, NDK 27/28 + clangd opcional, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relay ativos por padrão) e pi-bansos-router.\n\nComandos (16):\n• android-ide [pasta] [porta] [auth] — Abre o code-server IDE e bansos-router.\n• android-pi [--auto] — Abre o Pi-Agent com pi-bansos (WARP) e ferramentas Android.\n• android-new <nome> <pacote> [api] — Cria projeto Kotlin/Gradle pronto para ARM64.\n• android-build [tarefa] [flags] — Executa tarefa Gradle (padrão assembleDebug).\n• android-sign <arquivo.apk> — Alinha e assina o APK com chave debug.\n• android-env [--version|--relay|cmd] — Shell, versão, relay e WARP.\n• android-doctor — Verifica SDK, NDK, Java, Pi, WARP, relay e code-server.\n• pi — CLI autônoma Pi-Agent (/bansos warp, /bansosr).\n• bansos — Roteador e relay de modelos (relay on/off/use/status).\n• adb — Android Debug Bridge (dispositivos, instalar, shell, logcat).\n• aapt2 — Compila e inspeciona recursos Android e metadatos APK.\n• apksigner — Assina e verifica assinaturas de APK.\n• gradle — Sistema de build Gradle 8.13.\n• kotlinc — Compilador Kotlin 2.5.\n• sdkmanager — Instala/atualiza pacotes do Android SDK.\n• code-server — IDE VS Code no navegador.\n\nNota: WARP (wgcf + wireproxy) roda sem root. Sem relay público incluído; defina sua URL ou use /bansos deploy."
+        },
+        "fr": {
+          "description": "IDE Android autonome sous Ubuntu 26.04 avec OpenJDK, Android SDK ARM64, NDK 27/28 + clangd, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relais actifs par défaut) et pi-bansos-router.\n\nCommandes (16) :\n• android-ide [dossier] [port] [auth] — Lance code-server IDE et bansos-router.\n• android-pi [--auto] — Ouvre Pi-Agent avec pi-bansos (WARP) et outils Android.\n• android-new <nom> <paquet> [api] — Crée un projet Kotlin/Gradle ARM64.\n• android-build [tâche] [flags] — Lance Gradle (défaut assembleDebug).\n• android-sign <fichier.apk> — Aligne et signe l'APK (clé debug).\n• android-env [--version|--relay|cmd] — Shell, version, relais et WARP.\n• android-doctor — Vérifie SDK, NDK, Java, Pi, WARP, relais et code-server.\n• pi — CLI de codage Pi-Agent (/bansos warp, /bansosr).\n• bansos — Routeur et relais de modèles (relay on/off/use/status).\n• adb — Android Debug Bridge (appareils, installer, shell, logcat).\n• aapt2 — Compile et inspecte les ressources Android et APK.\n• apksigner — Signe et vérifie les signatures APK.\n• gradle — Système de build Gradle 8.13.\n• kotlinc — Compilateur Kotlin 2.5.\n• sdkmanager — Installe/met à jour les paquets Android SDK.\n• code-server — IDE VS Code dans le navigateur.\n\nNote : WARP (wgcf + wireproxy) fonctionne sans root. Aucun relais public inclus ; configurez votre URL ou /bansos deploy."
+        },
+        "de": {
+          "description": "Autonome Android-IDE in Ubuntu 26.04 mit OpenJDK, ARM64 Android SDK, NDK 27/28 + clangd, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + Relay standardmäßig AN) & pi-bansos-router.\n\nBefehle (16):\n• android-ide [Ordner] [Port] [Auth] — Startet code-server IDE & bansos-router.\n• android-pi [--auto] — Öffnet Pi-Agent mit pi-bansos (WARP) & Android-Tools.\n• android-new <Name> <Paket> [API] — Erstellt ARM64-fähiges Kotlin/Gradle-Projekt.\n• android-build [Task] [Flags] — Führt Gradle aus (Standard assembleDebug).\n• android-sign <datei.apk> — Zipalign & Signierung mit Debug-Keystore.\n• android-env [--version|--relay|Cmd] — Shell, Version, Relay & WARP.\n• android-doctor — Prüft SDK, NDK, Java, Pi, WARP, Relay & code-server.\n• pi — Pi-Agent Coding-CLI (/bansos warp, /bansosr).\n• bansos — Modell-Router & Relay-CLI (relay on/off/use/status).\n• adb — Android Debug Bridge (Geräte, installieren, Shell, logcat).\n• aapt2 — Kompiliert/prüft Android-Ressourcen & APK-Metadaten.\n• apksigner — Signiert & prüft APK-Signaturen.\n• gradle — Gradle 8.13 Build-System.\n• kotlinc — Eigenständiger Kotlin-2.5-Compiler.\n• sdkmanager — Android-SDK-Pakete installieren/aktualisieren.\n• code-server — Browser-basierte VS-Code-IDE.\n\nHinweis: WARP (wgcf + wireproxy) läuft ohne Root. Kein öffentliches Relay enthalten; URL setzen oder /bansos deploy."
+        },
+        "it": {
+          "description": "IDE Android autonomo in Ubuntu 26.04 con OpenJDK, Android SDK ARM64, NDK 27/28 + clangd, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent, pi-bansos (WARP /64 + relay attivi di default) e pi-bansos-router.\n\nComandi (16):\n• android-ide [cartella] [porta] [auth] — Avvia code-server IDE e bansos-router.\n• android-pi [--auto] — Apre Pi-Agent con pi-bansos (WARP) e tool Android.\n• android-new <nome> <pkg> [api] — Crea progetto Kotlin/Gradle per ARM64.\n• android-build [task] [flag] — Esegue Gradle (predefinito assembleDebug).\n• android-sign <file.apk> — Allinea e firma l'APK con chiave debug.\n• android-env [--version|--relay|cmd] — Shell, versione, relay e WARP.\n• android-doctor — Verifica SDK, NDK, Java, Pi, WARP, relay e code-server.\n• pi — CLI di programmazione Pi-Agent (/bansos warp, /bansosr).\n• bansos — Router e relay modelli (relay on/off/use/status).\n• adb — Android Debug Bridge (dispositivi, installa, shell, logcat).\n• aapt2 — Compila e ispeziona risorse Android e metadati APK.\n• apksigner — Firma e verifica firme APK.\n• gradle — Sistema di build Gradle 8.13.\n• kotlinc — Compilatore Kotlin 2.5.\n• sdkmanager — Installa/aggiorna pacchetti Android SDK.\n• code-server — IDE VS Code nel browser.\n\nNota: WARP (wgcf + wireproxy) funziona senza root. Nessun relay pubblico incluso; imposta il tuo URL o /bansos deploy."
         }
       },
       "credit": {

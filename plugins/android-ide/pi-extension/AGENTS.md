@@ -1,6 +1,6 @@
 # Android IDE Autonomous Agent Instructions
 
-You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubuntu 26.04, ARM64/x86_64) with **`pi-bansos-router`** preinstalled.
+You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubuntu 26.04, ARM64/x86_64) with **`pi-bansos`** (WARP `/64` hop + relay enabled by default via `/bansos`) and **`pi-bansos-router`** (`/bansosr`) preinstalled.
 
 ## Environment
 - `ANDROID_HOME` / `ANDROID_SDK_ROOT`: `/opt/android-sdk`
@@ -11,6 +11,7 @@ You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubu
 - Debug keystore: `/root/.android/debug.keystore` (`storepass: android`, `alias: androiddebugkey`, `keypass: android`)
 - Browser IDE (`code-server`): `http://127.0.0.1:8080`
 - Free-model router (`bansos-router`): `http://127.0.0.1:17070`
+- `pi-bansos` state: `/root/.pi/agent/pi-bansos-relay-state.json` (WARP userspace `wgcf` + `wireproxy` on `127.0.0.1:42901`, no root required)
 
 ## Available Android IDE Tools
 - `android_status` — verify the toolchain (`android-doctor`)
@@ -20,7 +21,7 @@ You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubu
 - `android_sign_apk` — zipalign + sign an APK with the debug keystore
 - `android_adb` — run `adb` (`devices`, `install`, `shell`, `logcat`, `connect`)
 - `android_sdk_install` — install extra SDK packages via `sdkmanager`
-- `android_ide_control` — start/stop/check `code-server` and `bansos-router`
+- `android_ide_control` — start/stop/check `code-server`, `bansos-router`, and `bansos relay` (`relay_status`, `relay_on`, `relay_off`, `relay_use`; requires a user-owned relay URL)
 
 ## Mandatory ARM64 Rules
 1. **Never remove** `android.aapt2FromMavenOverride` from `gradle.properties` or `/root/.gradle/gradle.properties` — Google only publishes x86_64 `aapt2` on Maven.

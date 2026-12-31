@@ -12,9 +12,11 @@ JINROO1/JinPluginsOPM
 
 | Plugin | Versión | Tipo | OpenManager mín. |
 | :--- | :---: | :---: | :---: |
-| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.5.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) |
+| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `2.0.1` | `system` (Ubuntu 26.04 modular) | `3.8.20` (`259`) |
 
-> Nota sobre **`pi-bansos`**: desde `1.5.0` la actualización desinstala automáticamente `bansos-router` y `pi-bansos-router` (`/bansosr`) y deja **únicamente `pi-bansos` (`/bansos`)** con **WARP `/64` + relay activos por defecto**. Como no incluye un relay público integrado, introduce tu propia URL en los ajustes (o ejecuta `/bansos deploy` / `bansos relay use <URL>`).
+> **Entorno modular (un solo Ubuntu)**: desde `2.0.0` puedes activar bajo demanda —sin duplicar Ubuntu— los módulos **Rust**, **Go**, **Web / React Native (Expo)**, **Python Data & API (`uv`/`ruff`)**, **Self-Hosting (`caddy` + `cloudflared` + `sqlite3`)** y **Ingeniería inversa APK (`jadx` + `apktool`)** desde los ajustes o con `android-modules install <módulo>`. Todos vienen **apagados por defecto**.
+> **Detección en vivo**: OpenManager no permite que un contenedor Ubuntu active por sí solo los interruptores (`bool`) de los ajustes; usa **Módulos detectados (en vivo) → Elegir** (desde `2.0.1`) o `android-modules live` / `status` para consultar el estado real de los módulos instalados (incluidos los que instala Pi-Agent).
+> **Nota sobre `pi-bansos`**: cualquier instalación incluye únicamente `pi-bansos` (`/bansos`) con **WARP `/64` + relay activos por defecto**. Como no incluye un relay público integrado, pon tu propia URL en los ajustes (o ejecuta `/bansos deploy`).
 
 ## Cómo añadir nuevos plugins o temas
 

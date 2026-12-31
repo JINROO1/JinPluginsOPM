@@ -7,10 +7,45 @@ import { join, resolve } from "node:path";
 
 const CS_PID_FILE = "/tmp/om-code-server.pid";
 const CS_LOG_FILE = "/tmp/om-code-server.log";
+const CADDY_PID_FILE = "/tmp/om-caddy.pid";
+const CADDY_LOG_FILE = "/tmp/om-caddy.log";
+const CF_PID_FILE = "/tmp/om-cloudflared.pid";
+const CF_LOG_FILE = "/tmp/om-cloudflared.log";
 const PI_AGENT_DIR = "/root/.pi/agent";
 const BANSOS_STATE_FILE = join(PI_AGENT_DIR, "pi-bansos-relay-state.json");
 const BANSOS_MODELS_FILE = join(PI_AGENT_DIR, "bansos-models.json");
 const MAX_OUTPUT = 12_000;
+
+function buildEnv(): NodeJS.ProcessEnv {
+  const extraPaths = [
+    "/root/.cargo/bin",
+    "/opt/go/bin",
+    "/root/go/bin",
+    "/root/.local/bin",
+    "/opt/jadx/bin",
+    "/opt/node/bin",
+    "/opt/gradle/bin",
+    "/opt/kotlin/bin",
+    "/opt/code-server/bin",
+    "/opt/hermes",
+    "/opt/android-sdk/platform-tools",
+    "/opt/android-sdk/cmdline-tools/latest/bin",
+  ];
+  const current = (process.env.PATH || "").split(":").filter(Boolean);
+  const merged = [...new Set([...extraPaths, ...current])].join(":");
+  return {
+    ...process.env,
+    HOME: process.env.HOME || "/root",
+    GOPATH: process.env.GOPATH || "/root/go",
+    CARGO_HOME: process.env.CARGO_HOME || "/root/.cargo",
+    RUSTUP_HOME: process.env.RUSTUP_HOME || "/root/.rustup",
+    ANDROID_HOME: process.env.ANDROID_HOME || "/opt/android-sdk",
+    ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT || "/opt/android-sdk",
+    GRADLE_HOME: process.env.GRADLE_HOME || "/opt/gradle",
+    KOTLIN_HOME: process.env.KOTLIN_HOME || "/opt/kotlin",
+    PATH: merged,
+  };
+}
 
 interface BansosState {
   enabled?: boolean;
@@ -72,7 +107,7 @@ function runCmd(
   return new Promise((resolvePromise) => {
     const child = spawn(bin, args, {
       cwd,
-      env: { ...process.env, HOME: process.env.HOME || "/root" },
+      env: buildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "";
@@ -397,6 +432,134 @@ export default function (pi: ExtensionAPI) {
         ? formatBansosState(st)
         : `code-server: ${cs.running ? `RUNNING (pid=${cs.pid})` : "STOPPED"}\n${formatBansosState(st)}`;
       return { content: [{ type: "text", text }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_modules",
+    label: "Manage & Run Optional Dev Modules",
+    description: "Inspect, install, remove, or run any optional dev module (rust, go, web_rn, python, server, reverse) inside the shared Ubuntu 26.04 rootfs with refreshed module PATH immediately (no Pi restart needed).",
+    promptSnippet: "Check, install, remove, or run Rust/Go/Web/Python/Server/APK-reverse modules",
+    parameters: Type.Object({
+      action: StringEnum(["status", "install", "remove", "run"] as const),
+      module: Type.Optional(StringEnum(["rust", "go", "web_rn", "python", "server", "reverse", "all"] as const, { description: "Target module for install/remove" })),
+      bin: Type.Optional(Type.String({ description: "Executable to run when action='run' (e.g. cargo, go, pnpm, expo, uv, ruff, http, sqlite3, caddy, cloudflared, jadx, apktool)" })),
+      args: Type.Optional(Type.Array(Type.String(), { description: "Arguments array passed to bin when action='run'" })),
+      cwd: Type.Optional(Type.String({ description: "Working directory for action='run' (default: current cwd)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (params.action === "run") {
+        if (!params.bin) {
+          return { content: [{ type: "text", text: "Provide 'bin' when action='run'." }], details: { exitCode: 1 } };
+        }
+        const workDir = params.cwd ? resolve(ctx.cwd, params.cwd) : ctx.cwd;
+        const res = await runCmd(params.bin, params.args || [], workDir, 600_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || "(no output)"}` }], details: { exitCode: res.code } };
+      }
+      const args = params.action === "status"
+        ? ["status"]
+        : [params.action, params.module || "status"];
+      const res = await runCmd("android-modules", args, ctx.cwd, 600_000);
+      return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_apk_reverse",
+    label: "APK Reverse Engineering (jadx + apktool)",
+    description: "Decompile an APK to Java/Kotlin sources using jadx, decode resources/smali with apktool, or rebuild a decoded folder back into an APK (requires reverse module).",
+    promptSnippet: "Decompile, decode, or rebuild APKs using jadx and apktool",
+    parameters: Type.Object({
+      action: StringEnum(["jadx", "apktool_decode", "apktool_build"] as const),
+      target: Type.String({ description: "APK path (for jadx/apktool_decode) or decoded project folder (for apktool_build)" }),
+      outputDir: Type.Optional(Type.String({ description: "Output directory or rebuilt APK path" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const target = resolve(ctx.cwd, params.target);
+      if (params.action === "jadx") {
+        const outDir = params.outputDir ? resolve(ctx.cwd, params.outputDir) : `${target}-jadx`;
+        const res = await runCmd("jadx", ["-d", outDir, target], ctx.cwd, 300_000);
+        return { content: [{ type: "text", text: `Exit ${res.code} (out: ${outDir})\n${res.output}` }], details: { exitCode: res.code, outputDir: outDir } };
+      }
+      if (params.action === "apktool_decode") {
+        const outDir = params.outputDir ? resolve(ctx.cwd, params.outputDir) : `${target}-src`;
+        const res = await runCmd("apktool", ["d", "-f", "-o", outDir, target], ctx.cwd, 300_000);
+        return { content: [{ type: "text", text: `Exit ${res.code} (out: ${outDir})\n${res.output}` }], details: { exitCode: res.code, outputDir: outDir } };
+      }
+      const outApk = params.outputDir ? resolve(ctx.cwd, params.outputDir) : `${target}-rebuilt.apk`;
+      const res = await runCmd("apktool", ["b", "-o", outApk, target], ctx.cwd, 300_000);
+      return { content: [{ type: "text", text: `Exit ${res.code} (apk: ${outApk})\n${res.output}` }], details: { exitCode: res.code, apkPath: outApk } };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_server_control",
+    label: "Control Caddy & cloudflared Tunnel",
+    description: "Start, stop, or inspect a background Caddy static file server and optional Cloudflare quick tunnel (trycloudflare.com). Requires server module.",
+    promptSnippet: "Start/stop/check Caddy server and cloudflared tunnel",
+    parameters: Type.Object({
+      action: StringEnum(["status", "start_caddy", "stop_caddy", "start_tunnel", "stop_tunnel"] as const),
+      folder: Type.Optional(Type.String({ description: "Root folder for Caddy file server (default: current cwd)" })),
+      port: Type.Optional(Type.Number({ description: "Local port for Caddy or tunnel target (default: 8000)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const checkPid = (pidFile: string): { running: boolean; pid?: number } => {
+        if (!existsSync(pidFile)) return { running: false };
+        const pid = Number(readFileSync(pidFile, "utf8").trim());
+        if (Number.isFinite(pid) && pid > 0 && isPidAlive(pid)) return { running: true, pid };
+        try { unlinkSync(pidFile); } catch {}
+        return { running: false };
+      };
+      const stopPid = (pidFile: string, label: string): string => {
+        const st = checkPid(pidFile);
+        if (!st.running || !st.pid) return `${label} is not running.`;
+        try { process.kill(st.pid, "SIGTERM"); } catch {}
+        try { unlinkSync(pidFile); } catch {}
+        return `Stopped ${label} (pid=${st.pid}).`;
+      };
+      const port = params.port || 8000;
+      if (params.action === "stop_caddy") return { content: [{ type: "text", text: stopPid(CADDY_PID_FILE, "caddy") }], details: {} };
+      if (params.action === "stop_tunnel") return { content: [{ type: "text", text: stopPid(CF_PID_FILE, "cloudflared") }], details: {} };
+      if (params.action === "start_caddy") {
+        const st = checkPid(CADDY_PID_FILE);
+        if (st.running) return { content: [{ type: "text", text: `caddy already running (pid=${st.pid})` }], details: {} };
+        if (!existsSync("/usr/local/bin/caddy")) return { content: [{ type: "text", text: "caddy not installed (run android_modules install server)." }], details: { exitCode: 1 } };
+        const dir = params.folder ? resolve(ctx.cwd, params.folder) : ctx.cwd;
+        const fd = openSync(CADDY_LOG_FILE, "a");
+        const child = spawn("/usr/local/bin/caddy", ["file-server", "--listen", `127.0.0.1:${port}`, "--root", dir], {
+          cwd: dir, env: buildEnv(), detached: true, stdio: ["ignore", fd, fd],
+        });
+        child.unref();
+        if (child.pid) writeFileSync(CADDY_PID_FILE, String(child.pid));
+        return { content: [{ type: "text", text: `Started caddy (pid=${child.pid}) at http://127.0.0.1:${port} (root: ${dir})` }], details: {} };
+      }
+      if (params.action === "start_tunnel") {
+        const st = checkPid(CF_PID_FILE);
+        if (st.running) return { content: [{ type: "text", text: `cloudflared already running (pid=${st.pid})` }], details: {} };
+        if (!existsSync("/usr/local/bin/cloudflared")) return { content: [{ type: "text", text: "cloudflared not installed (run android_modules install server)." }], details: { exitCode: 1 } };
+        writeFileSync(CF_LOG_FILE, "");
+        const fd = openSync(CF_LOG_FILE, "a");
+        const child = spawn("/usr/local/bin/cloudflared", ["tunnel", "--url", `http://127.0.0.1:${port}`], {
+          cwd: ctx.cwd, env: buildEnv(), detached: true, stdio: ["ignore", fd, fd],
+        });
+        child.unref();
+        if (child.pid) writeFileSync(CF_PID_FILE, String(child.pid));
+        await new Promise((r) => setTimeout(r, 3500));
+        const logText = existsSync(CF_LOG_FILE) ? readFileSync(CF_LOG_FILE, "utf8") : "";
+        const m = logText.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        return { content: [{ type: "text", text: `Started cloudflared (pid=${child.pid}) -> http://127.0.0.1:${port}${m ? `\nURL: ${m[0]}` : `\nLog: ${CF_LOG_FILE}`}` }], details: { url: m?.[0] } };
+      }
+      const c = checkPid(CADDY_PID_FILE);
+      const t = checkPid(CF_PID_FILE);
+      const logText = existsSync(CF_LOG_FILE) ? readFileSync(CF_LOG_FILE, "utf8") : "";
+      const urlMatch = t.running ? logText.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i) : null;
+      return {
+        content: [{
+          type: "text",
+          text: `caddy: ${c.running ? `RUNNING (pid=${c.pid})` : "STOPPED"}\ncloudflared: ${t.running ? `RUNNING (pid=${t.pid})${urlMatch ? ` ${urlMatch[0]}` : ""}` : "STOPPED"}`,
+        }],
+        details: {},
+      };
     },
   });
 

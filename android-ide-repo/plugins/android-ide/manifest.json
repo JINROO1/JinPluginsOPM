@@ -1,0 +1,378 @@
+{
+  "format": "omplugin",
+  "schemaVersion": 1,
+  "minVersionCode": 259,
+  "id": "org.personal.android-ide",
+  "name": "Android IDE + Pi-Agent",
+  "version": "1.0.0",
+  "author": "personal",
+  "category": "Development",
+  "icon": "icon.png",
+  "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), optional NDK 27/28 + CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (browser VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",
+  "permissions": [
+    "terminal.exec",
+    "file.read",
+    "network.https"
+  ],
+  "tool": {
+    "runtime": "system",
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "downloadMb": 1200,
+    "folder": "android-ide",
+    "images": {
+      "arm64-v8a": {
+        "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz",
+        "sha256": "5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd"
+      },
+      "x86_64": {
+        "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-amd64.tar.gz",
+        "sha256": "a496a960472ce474a59590b8987d3a1135d3cbef1991f3b1abe8cacfea8bf85a"
+      }
+    },
+    "commands": {
+      "android-ide": "/usr/local/bin/android-ide",
+      "android-pi": "/usr/local/bin/android-pi",
+      "android-new": "/usr/local/bin/android-new",
+      "android-build": "/usr/local/bin/android-build",
+      "android-env": "/usr/local/bin/android-env",
+      "android-doctor": "/usr/local/bin/android-doctor",
+      "pi": "/usr/local/bin/om-wrap-pi",
+      "bansos": "/usr/local/bin/om-wrap-bansos",
+      "adb": "/usr/local/bin/om-wrap-adb",
+      "aapt2": "/usr/local/bin/om-wrap-aapt2",
+      "gradle": "/usr/local/bin/om-wrap-gradle",
+      "kotlinc": "/usr/local/bin/om-wrap-kotlinc",
+      "sdkmanager": "/usr/local/bin/om-wrap-sdkmanager",
+      "code-server": "/usr/local/bin/om-wrap-code-server"
+    },
+    "version": "android-env --version",
+    "env": {
+      "ANDROID_HOME": "/opt/android-sdk",
+      "ANDROID_SDK_ROOT": "/opt/android-sdk",
+      "GRADLE_HOME": "/opt/gradle",
+      "KOTLIN_HOME": "/opt/kotlin"
+    },
+    "install": "set -e\nexport DEBIAN_FRONTEND=noninteractive\nexport HOME=/root\nmkdir -p /root /root/.gradle /root/.local/bin /opt /etc/profile.d\n\nARCH=$(uname -m)\nJDK_VER=${SETTING_JDK_VERSION:-21}\nAPI=${SETTING_ANDROID_API:-36}\nNDK_SEL=${SETTING_NDK_VERSION:-27}\nHERMES=${SETTING_INCLUDE_HERMES:-false}\nINST_KT=${SETTING_INSTALL_KOTLIN:-true}\nINST_GR=${SETTING_INSTALL_GRADLE:-true}\nINST_IDE=${SETTING_INSTALL_IDE:-true}\nIDE_PORT=${SETTING_IDE_PORT:-8080}\nIDE_AUTH=${SETTING_IDE_AUTH:-none}\n\ncase \"$JDK_VER\" in 17|21) ;; *) JDK_VER=21 ;; esac\ncase \"$API\" in 34|35|36) ;; *) API=36 ;; esac\ncase \"$NDK_SEL\" in 27|28|none) ;; *) NDK_SEL=27 ;; esac\ncase \"$IDE_PORT\" in ''|*[!0-9]*) IDE_PORT=8080 ;; esac\n\nfor p in $SETTING_EXTRA_PACKAGES; do\n  case \"$p\" in -*|*[!A-Za-z0-9.+:-]*) echo \"Invalid apt package: $p\"; exit 1 ;; esac\ndone\n\n# Configure apt & dpkg for proot/OpenManager\ncat > /etc/apt/apt.conf.d/99openmanager <<'EOC'\nAPT::Sandbox::User \"root\";\nAPT::Install-Recommends \"false\";\nAcquire::Languages \"none\";\nAcquire::GzipIndexes \"true\";\nDir::Cache::pkgcache \"\";\nDir::Cache::srcpkgcache \"\";\nAPT::Update::Post-Invoke-Success { \"touch /var/lib/apt/om-updated\"; };\nEOC\necho force-unsafe-io > /etc/dpkg/dpkg.cfg.d/openmanager\n[ -f /etc/gitconfig ] || printf '[safe]\\n\\tdirectory = *\\n' > /etc/gitconfig\n\n# Base wrapper for apt & sudo (all runs as root inside the sandbox)\ncat > /usr/local/bin/sudo <<'EOC'\n#!/bin/sh\nwhile :; do\n  case \"$1\" in\n    -u|-g) shift 2 ;;\n    -*) shift ;;\n    [A-Za-z_]*=*) export \"$1\"; shift ;;\n    *) break ;;\n  esac\ndone\n[ $# -gt 0 ] || exit 1\nexec \"$@\"\nEOC\nchmod 755 /usr/local/bin/sudo\n\necho \"[1/7] Installing Ubuntu base toolchain + OpenJDK $JDK_VER...\"\napt-get update\napt-get -y upgrade || true\napt-get -y install \\\n  bash ca-certificates curl wget git unzip zip xz-utils tar file \\\n  build-essential cmake ninja-build lldb clangd glslc pkg-config \\\n  python3 python3-pip jq ripgrep openssh-client nano less procps \\\n  \"openjdk-${JDK_VER}-jdk-headless\" $SETTING_EXTRA_PACKAGES\n\nJAVA_HOME_DIR=$(dirname \"$(dirname \"$(readlink -f \"$(command -v javac)\")\")\")\n\n# 2. Node.js 22.24.0 LTS (>= 22.19 required by Pi-Agent & >= 22.5 by bansos-router)\necho \"[2/7] Installing Node.js v22.24.0 LTS...\"\ncase \"$ARCH\" in\n  aarch64|arm64) NODE_ARCH=arm64; CS_ARCH=arm64 ;;\n  x86_64|amd64) NODE_ARCH=x64; CS_ARCH=amd64 ;;\n  *) echo \"Unsupported arch: $ARCH\"; exit 1 ;;\nesac\nNODE_VER=v22.24.0\nif [ ! -x /opt/node/bin/node ] || [ \"$(/opt/node/bin/node -v 2>/dev/null)\" != \"$NODE_VER\" ]; then\n  rm -rf /opt/node /tmp/node.tar.xz\n  curl -fL -o /tmp/node.tar.xz \"https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-linux-${NODE_ARCH}.tar.xz\"\n  mkdir -p /opt/node\n  tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1\n  rm -f /tmp/node.tar.xz\nfi\nexport PATH=\"/opt/node/bin:$PATH\"\n\n# 3. Android SDK & NDK (ARM64 native builds from zhuwanhong/android-sdk-linux-arm64; official x86_64 on amd64)\necho \"[3/7] Installing Android SDK (API $API, NDK=$NDK_SEL) for $ARCH...\"\nSDK_ROOT=/opt/android-sdk\nmkdir -p \"$SDK_ROOT\"\nif [ \"$ARCH\" = \"aarch64\" ] || [ \"$ARCH\" = \"arm64\" ]; then\n  TMP_SDK=/tmp/om-android-sdk\n  rm -rf \"$TMP_SDK\"\n  git clone --depth 1 https://github.com/zhuwanhong/android-sdk-linux-arm64.git \"$TMP_SDK\"\n  BASE_REL=\"https://github.com/zhuwanhong/android-sdk-linux-arm64/releases/download/v1.0.0\"\n  curl -fL -o \"$TMP_SDK/sdk.tar.gz\" \"$BASE_REL/android-sdk-linux-arm64-36.0.0-ours.tar.gz\"\n  NDK_ARG=\"\"\n  if [ \"$NDK_SEL\" = \"27\" ]; then\n    curl -fL -o \"$TMP_SDK/ndk.tar.gz\" \"$BASE_REL/android-ndk-27.1.12297006-linux-aarch64-ours.tar.gz\"\n    NDK_ARG=\"--ndk-tgz $TMP_SDK/ndk.tar.gz\"\n  elif [ \"$NDK_SEL\" = \"28\" ]; then\n    curl -fL -o \"$TMP_SDK/ndk.tar.gz\" \"$BASE_REL/android-ndk-28.2.13676358-linux-aarch64-ours.tar.gz\"\n    NDK_ARG=\"--ndk-tgz $TMP_SDK/ndk.tar.gz\"\n  fi\n  JAVA_HOME=\"$JAVA_HOME_DIR\" bash \"$TMP_SDK/tools/install.sh\" \\\n    --sdk-root \"$SDK_ROOT\" \\\n    --sdk-tgz \"$TMP_SDK/sdk.tar.gz\" \\\n    $NDK_ARG \\\n    --platform \"$API\" \\\n    --yes\n  if [ \"$HERMES\" = \"true\" ]; then\n    mkdir -p /opt/hermes\n    curl -fL -o \"$TMP_SDK/hermesc.tar.gz\" \"$BASE_REL/hermesc-250829098.0.17-linux-aarch64.tar.gz\"\n    tar -xzf \"$TMP_SDK/hermesc.tar.gz\" -C /opt/hermes\n  fi\n  rm -rf \"$TMP_SDK\"\nelse\n  mkdir -p \"$SDK_ROOT/cmdline-tools\"\n  curl -fL -o /tmp/cmdline-tools.zip \"https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip\"\n  rm -rf \"$SDK_ROOT/cmdline-tools/latest\" /tmp/ct-ext\n  mkdir -p /tmp/ct-ext\n  unzip -q /tmp/cmdline-tools.zip -d /tmp/ct-ext\n  mv /tmp/ct-ext/cmdline-tools \"$SDK_ROOT/cmdline-tools/latest\"\n  rm -rf /tmp/cmdline-tools.zip /tmp/ct-ext\n  yes | JAVA_HOME=\"$JAVA_HOME_DIR\" \"$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager\" --sdk_root=\"$SDK_ROOT\" --licenses >/dev/null || true\n  PKGS=\"platform-tools platforms;android-${API} build-tools;36.0.0\"\n  [ \"$NDK_SEL\" = \"27\" ] && PKGS=\"$PKGS ndk;27.1.12297006\"\n  [ \"$NDK_SEL\" = \"28\" ] && PKGS=\"$PKGS ndk;28.2.13676358\"\n  JAVA_HOME=\"$JAVA_HOME_DIR\" \"$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager\" --sdk_root=\"$SDK_ROOT\" $PKGS\nfi\n\n# Detect build-tools & NDK dirs\nBT_DIR=$(ls -1d \"$SDK_ROOT\"/build-tools/* 2>/dev/null | sort -V | tail -n 1)\nNDK_DIR=$(ls -1d \"$SDK_ROOT\"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)\n\n# Ensure global Gradle aapt2 override on ARM64\nmkdir -p /root/.gradle\ntouch /root/.gradle/gradle.properties\nif [ -n \"$BT_DIR\" ] && [ -x \"$BT_DIR/aapt2\" ]; then\n  grep -v '^android\\.aapt2FromMavenOverride=' /root/.gradle/gradle.properties > /tmp/gp.tmp || true\n  printf 'android.aapt2FromMavenOverride=%s/aapt2\\n' \"$BT_DIR\" >> /tmp/gp.tmp\n  mv /tmp/gp.tmp /root/.gradle/gradle.properties\nfi\n\n# 4. Optional Kotlin 2.5.0 & Gradle 8.13\necho \"[4/7] Installing Kotlin ($INST_KT) and Gradle ($INST_GR)...\"\nif [ \"$INST_KT\" = \"true\" ] && [ ! -x /opt/kotlin/bin/kotlinc ]; then\n  rm -rf /opt/kotlin /tmp/kotlin.zip /tmp/kt-ext\n  curl -fL -o /tmp/kotlin.zip \"https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip\"\n  mkdir -p /tmp/kt-ext\n  unzip -q /tmp/kotlin.zip -d /tmp/kt-ext\n  mv /tmp/kt-ext/kotlinc /opt/kotlin\n  rm -rf /tmp/kotlin.zip /tmp/kt-ext\nfi\nif [ \"$INST_GR\" = \"true\" ] && [ ! -x /opt/gradle/bin/gradle ]; then\n  rm -rf /opt/gradle /tmp/gradle.zip /tmp/gr-ext\n  curl -fL -o /tmp/gradle.zip \"https://services.gradle.org/distributions/gradle-8.13-bin.zip\"\n  mkdir -p /tmp/gr-ext\n  unzip -q /tmp/gradle.zip -d /tmp/gr-ext\n  mv /tmp/gr-ext/gradle-* /opt/gradle\n  rm -rf /tmp/gradle.zip /tmp/gr-ext\nfi\n\n# 5. Optional code-server (browser VS Code IDE)\necho \"[5/7] Installing code-server IDE ($INST_IDE)...\"\nCS_VER=4.151.0\nif [ \"$INST_IDE\" = \"true\" ] && [ ! -x /opt/code-server/bin/code-server ]; then\n  rm -rf /opt/code-server /tmp/cs.tar.gz\n  curl -fL -o /tmp/cs.tar.gz \"https://github.com/coder/code-server/releases/download/v${CS_VER}/code-server-${CS_VER}-linux-${CS_ARCH}.tar.gz\"\n  mkdir -p /opt/code-server\n  tar -xzf /tmp/cs.tar.gz -C /opt/code-server --strip-components=1\n  rm -f /tmp/cs.tar.gz\nfi\nif [ \"$INST_IDE\" = \"true\" ] && [ -x /opt/code-server/bin/code-server ]; then\n  /opt/code-server/bin/code-server --install-extension redhat.java || true\n  /opt/code-server/bin/code-server --install-extension fwcd.kotlin || true\n  /opt/code-server/bin/code-server --install-extension vscjava.vscode-gradle || true\n  /opt/code-server/bin/code-server --install-extension redhat.vscode-xml || true\nfi\n\n# 6. Pi-Agent + bansos-router + pi-bansos-router extension\necho \"[6/7] Installing Pi-Agent, bansos-router and pi-bansos-router...\"\nnpm install -g --ignore-scripts @earendil-works/pi-coding-agent\nnpm install -g bansos-router\nHOME=/root pi install npm:pi-bansos-router || echo \"WARN: pi-bansos-router install will be retried on first launch.\"\n\n# Environment profile\ncat > /etc/profile.d/android-ide.sh <<EOF\nexport HOME=/root\nexport JAVA_HOME=\"$JAVA_HOME_DIR\"\nexport ANDROID_HOME=\"$SDK_ROOT\"\nexport ANDROID_SDK_ROOT=\"$SDK_ROOT\"\nexport ANDROID_NDK_HOME=\"$NDK_DIR\"\nexport GRADLE_HOME=\"/opt/gradle\"\nexport KOTLIN_HOME=\"/opt/kotlin\"\nexport NODE_HOME=\"/opt/node\"\nexport PATH=\"/opt/node/bin:/opt/gradle/bin:/opt/kotlin/bin:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$BT_DIR:/opt/code-server/bin:/opt/hermes:\\$PATH\"\nEOF\n\n# 7. Wrapper commands exposed to OpenManager terminal\necho \"[7/7] Creating wrapper commands...\"\ncat > /usr/local/bin/android-env <<'EOC'\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nif [ \"$1\" = \"--version\" ]; then\n  echo \"Android-IDE-1.0.0\"\n  exit 0\nfi\nif [ $# -eq 0 ]; then\n  echo \"Android Studio-like Toolchain (Ubuntu + SDK/NDK + Pi-Agent + pi-bansos-router)\"\n  echo \"Commands: android-ide | android-pi | android-new | android-build | android-doctor\"\n  exec bash -i\nfi\nexec \"$@\"\nEOC\n\ncat > /usr/local/bin/android-pi <<'EOC'\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nif command -v bansos >/dev/null 2>&1; then\n  bansos status >/dev/null 2>&1 || bansos start --bg || true\nfi\nif ! pi list 2>/dev/null | grep -q pi-bansos-router; then\n  pi install npm:pi-bansos-router || true\nfi\nexec pi \"$@\"\nEOC\n\ncat > /usr/local/bin/android-ide <<EOF\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nPORT=\"\\${2:-$IDE_PORT}\"\nAUTH=\"\\${3:-$IDE_AUTH}\"\nif command -v bansos >/dev/null 2>&1; then\n  bansos start --bg || true\n  echo \"Bansos Router Dashboard: http://127.0.0.1:17070\"\nfi\nif [ ! -x /opt/code-server/bin/code-server ]; then\n  echo \"code-server is not installed (enable install_ide in plugin settings).\"\n  exit 1\nfi\nDIR=\"\\${1:-.}\"\necho \"Starting Android IDE (code-server) on: http://127.0.0.1:\\$PORT\"\nexec /opt/code-server/bin/code-server --bind-addr \"127.0.0.1:\\$PORT\" --auth \"\\$AUTH\" \"\\$DIR\"\nEOF\n\ncat > /usr/local/bin/android-build <<'EOC'\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nTASK=\"${1:-assembleDebug}\"\nif [ -f ./gradlew ]; then\n  chmod +x ./gradlew\n  exec ./gradlew \"$TASK\" --no-daemon\nelif command -v gradle >/dev/null 2>&1 && { [ -f build.gradle ] || [ -f build.gradle.kts ]; }; then\n  exec gradle \"$TASK\" --no-daemon\nelse\n  echo \"No Gradle project found in $(pwd).\"\n  exit 1\nfi\nEOC\n\ncat > /usr/local/bin/android-new <<'EOC'\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nAPP_NAME=\"${1:-MyAndroidApp}\"\nPKG=\"${2:-com.example.myapp}\"\nAPI=\"${3:-36}\"\nPKG_PATH=$(echo \"$PKG\" | tr '.' '/')\nDEST=\"$(pwd)/$APP_NAME\"\n[ ! -e \"$DEST\" ] || { echo \"Folder already exists: $DEST\"; exit 1; }\nmkdir -p \"$DEST/app/src/main/java/$PKG_PATH\" \"$DEST/app/src/main/res/values\"\ncat > \"$DEST/settings.gradle.kts\" <<EOS\npluginManagement {\n    repositories { google(); mavenCentral(); gradlePluginPortal() }\n}\ndependencyResolutionManagement {\n    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n    repositories { google(); mavenCentral() }\n}\nrootProject.name = \"$APP_NAME\"\ninclude(\":app\")\nEOS\ncat > \"$DEST/build.gradle.kts\" <<'EOS'\nplugins {\n    id(\"com.android.application\") version \"8.9.1\" apply false\n    id(\"org.jetbrains.kotlin.android\") version \"2.1.20\" apply false\n}\nEOS\nBT_AAPT2=$(ls -1 \"$ANDROID_HOME\"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)\ncat > \"$DEST/gradle.properties\" <<EOS\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\nEOS\n[ -z \"$BT_AAPT2\" ] || printf 'android.aapt2FromMavenOverride=%s\\n' \"$BT_AAPT2\" >> \"$DEST/gradle.properties\"\nprintf 'sdk.dir=%s\\n' \"$ANDROID_HOME\" > \"$DEST/local.properties\"\ncat > \"$DEST/app/build.gradle.kts\" <<EOS\nplugins {\n    id(\"com.android.application\")\n    id(\"org.jetbrains.kotlin.android\")\n}\nandroid {\n    namespace = \"$PKG\"\n    compileSdk = $API\n    defaultConfig {\n        applicationId = \"$PKG\"\n        minSdk = 24\n        targetSdk = $API\n        versionCode = 1\n        versionName = \"1.0\"\n    }\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n    kotlinOptions { jvmTarget = \"17\" }\n}\nEOS\ncat > \"$DEST/app/src/main/AndroidManifest.xml\" <<'EOS'\n<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <application android:label=\"@string/app_name\">\n        <activity android:name=\".MainActivity\" android:exported=\"true\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.MAIN\" />\n                <category android:name=\"android.intent.category.LAUNCHER\" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\nEOS\ncat > \"$DEST/app/src/main/res/values/strings.xml\" <<EOS\n<resources><string name=\"app_name\">$APP_NAME</string></resources>\nEOS\ncat > \"$DEST/app/src/main/java/$PKG_PATH/MainActivity.kt\" <<EOS\npackage $PKG\nimport android.app.Activity\nimport android.os.Bundle\nimport android.widget.TextView\nclass MainActivity : Activity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        setContentView(TextView(this).apply { text = \"Hello from $APP_NAME!\" })\n    }\n}\nEOS\necho \"Created Android project at $DEST\"\nEOC\n\ncat > /usr/local/bin/android-doctor <<'EOC'\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nchk() {\n  label=\"$1\"; shift\n  if command -v \"$1\" >/dev/null 2>&1; then\n    printf \"[OK] %-14s %s\\n\" \"$label\" \"$(\"$@\" 2>&1 | head -n 1)\"\n  else\n    printf \"[--] %-14s not installed\\n\" \"$label\"\n  fi\n}\necho \"=== Android IDE Toolchain Check ===\"\necho \"ARCH: $(uname -m) | ANDROID_HOME: $ANDROID_HOME\"\necho \"ANDROID_NDK_HOME: ${ANDROID_NDK_HOME:-none}\"\nchk java java -version\nchk javac javac -version\nchk aapt2 aapt2 version\nchk adb adb version\nchk gradle gradle --version\nchk kotlinc kotlinc -version\nchk cmake cmake --version\nchk ninja ninja --version\nchk node node -v\nchk npm npm -v\nchk pi pi --version\nchk bansos bansos --version\nchk code-server code-server --version\necho \"--- Pi extensions ---\"\npi list 2>/dev/null || true\necho \"--- Gradle aapt2 override ---\"\ngrep aapt2 /root/.gradle/gradle.properties 2>/dev/null || echo \"(not set)\"\nEOC\n\nfor c in pi bansos adb aapt2 gradle kotlinc sdkmanager code-server; do\n  cat > \"/usr/local/bin/om-wrap-$c\" <<EOF\n#!/bin/sh\n. /etc/profile.d/android-ide.sh\nexec $c \"\\$@\"\nEOF\n  chmod 755 \"/usr/local/bin/om-wrap-$c\"\ndone\n\nchmod 755 /usr/local/bin/android-env /usr/local/bin/android-pi /usr/local/bin/android-ide \\\n  /usr/local/bin/android-build /usr/local/bin/android-new /usr/local/bin/android-doctor\n\n# Clean caches to save space\napt-get clean\nnpm cache clean --force >/dev/null 2>&1 || true\necho \"Done! Run 'android-doctor' to verify the toolchain.\"\n"
+  },
+  "settings": [
+    {
+      "key": "all_storage",
+      "title": "Use all my storage",
+      "type": "bool",
+      "defaultValue": "false",
+      "description": "Off: only sees OM2/android-ide. Turn on to edit projects anywhere on the phone."
+    },
+    {
+      "key": "jdk_version",
+      "title": "OpenJDK version",
+      "type": "select",
+      "defaultValue": "21",
+      "options": [
+        "21",
+        "17"
+      ],
+      "description": "JDK used by Gradle, Kotlin and Android cmdline-tools.",
+      "reinstall": true
+    },
+    {
+      "key": "android_api",
+      "title": "Android API level",
+      "type": "select",
+      "defaultValue": "36",
+      "options": [
+        "36",
+        "35",
+        "34"
+      ],
+      "description": "Android platform installed in /opt/android-sdk/platforms.",
+      "reinstall": true
+    },
+    {
+      "key": "ndk_version",
+      "title": "Android NDK (C/C++)",
+      "type": "select",
+      "defaultValue": "27",
+      "options": [
+        "27",
+        "28",
+        "none"
+      ],
+      "description": "ARM64 Linux NDK built from LLVM (adds ~350 MB download).",
+      "reinstall": true
+    },
+    {
+      "key": "include_hermes",
+      "title": "Include Hermes (React Native)",
+      "type": "bool",
+      "defaultValue": "false",
+      "description": "Downloads hermesc for ARM64 Linux (~1.6 MB).",
+      "reinstall": true
+    },
+    {
+      "key": "install_kotlin",
+      "title": "Install Kotlin compiler 2.5.0",
+      "type": "bool",
+      "defaultValue": "true",
+      "description": "Standalone kotlinc binary in /opt/kotlin (~91 MB).",
+      "reinstall": true
+    },
+    {
+      "key": "install_gradle",
+      "title": "Install Gradle 8.13",
+      "type": "bool",
+      "defaultValue": "true",
+      "description": "Global gradle binary in /opt/gradle (~135 MB).",
+      "reinstall": true
+    },
+    {
+      "key": "install_ide",
+      "title": "Install code-server (VS Code IDE)",
+      "type": "bool",
+      "defaultValue": "true",
+      "description": "Browser-based VS Code with Java, Kotlin, Gradle and XML extensions (~224 MB).",
+      "reinstall": true
+    },
+    {
+      "key": "ide_port",
+      "title": "IDE port",
+      "type": "int",
+      "defaultValue": "8080",
+      "description": "Local port where code-server listens (127.0.0.1)."
+    },
+    {
+      "key": "ide_auth",
+      "title": "IDE authentication",
+      "type": "select",
+      "defaultValue": "none",
+      "options": [
+        "none",
+        "password"
+      ],
+      "description": "Use password if you expose the IDE outside localhost."
+    },
+    {
+      "key": "extra_packages",
+      "title": "Extra Ubuntu packages",
+      "type": "string",
+      "defaultValue": "",
+      "description": "Optional apt packages separated by spaces.",
+      "reinstall": true
+    }
+  ],
+  "actions": [
+    {
+      "id": "open_ide",
+      "type": "folder_action",
+      "title": "Open Android IDE (code-server)",
+      "icon": "terminal",
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-ide {dir} {setting.ide_port} {setting.ide_auth}",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "open_pi",
+      "type": "folder_action",
+      "title": "Open Pi-Agent (pi-bansos-router)",
+      "icon": "terminal",
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-pi",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "new_project",
+      "type": "folder_action",
+      "title": "New Android project here...",
+      "icon": "terminal",
+      "inputs": [
+        {
+          "key": "app_name",
+          "title": "Project name",
+          "type": "string",
+          "defaultValue": "MyAndroidApp"
+        },
+        {
+          "key": "package_name",
+          "title": "Package name",
+          "type": "string",
+          "defaultValue": "com.example.myapp"
+        }
+      ],
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-new {input.app_name} {input.package_name} {setting.android_api}",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "build_apk",
+      "type": "folder_action",
+      "title": "Build Gradle task...",
+      "icon": "terminal",
+      "inputs": [
+        {
+          "key": "task",
+          "title": "Gradle task",
+          "type": "select",
+          "defaultValue": "assembleDebug",
+          "options": [
+            "assembleDebug",
+            "assembleRelease",
+            "bundleRelease",
+            "clean"
+          ]
+        }
+      ],
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-build {input.task}",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "open_shell",
+      "type": "folder_action",
+      "title": "Open Android toolchain shell",
+      "icon": "terminal",
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-env",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "doctor",
+      "type": "folder_action",
+      "title": "Check toolchain (android-doctor)",
+      "icon": "terminal",
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-doctor",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "inspect_apk",
+      "type": "file_action",
+      "title": "Inspect APK (aapt2 + apksigner)",
+      "icon": "terminal",
+      "extensions": [
+        "apk"
+      ],
+      "menuOnly": true,
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-env aapt2 dump badging {path} | head -n 40",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "install_apk_adb",
+      "type": "file_action",
+      "title": "Install APK via adb",
+      "icon": "terminal",
+      "extensions": [
+        "apk"
+      ],
+      "menuOnly": true,
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "adb install -r {path}",
+        "cwd": "{dir}"
+      }
+    },
+    {
+      "id": "ask_pi_on_file",
+      "type": "file_action",
+      "title": "Ask Pi-Agent about file...",
+      "icon": "terminal",
+      "extensions": [
+        "kt",
+        "java",
+        "xml",
+        "kts",
+        "gradle",
+        "c",
+        "cpp",
+        "h"
+      ],
+      "menuOnly": true,
+      "inputs": [
+        {
+          "key": "prompt",
+          "title": "Instruction for Pi-Agent",
+          "type": "string",
+          "defaultValue": "Explain and review this file"
+        }
+      ],
+      "runner": {
+        "kind": "terminal_command",
+        "commandTemplate": "android-pi -p {input.prompt} {path}",
+        "cwd": "{dir}"
+      }
+    }
+  ],
+  "credit": {
+    "name": "android-sdk-linux-arm64 & bansos-router",
+    "author": "zhuwanhong / earendil-works / ihsan-ramadhan",
+    "url": "https://github.com/zhuwanhong/android-sdk-linux-arm64",
+    "license": "Apache-2.0 / MIT"
+  },
+  "translations": {
+    "en": {
+      "option.ndk_version.27": "NDK 27.1 (LLVM 18)",
+      "option.ndk_version.28": "NDK 28.2",
+      "option.ndk_version.none": "None (skip ~350 MB)",
+      "option.ide_auth.none": "No password (localhost only)",
+      "option.ide_auth.password": "Password",
+      "option.task.assembleDebug": "assembleDebug (Debug APK)",
+      "option.task.assembleRelease": "assembleRelease (Release APK)",
+      "option.task.bundleRelease": "bundleRelease (AAB)",
+      "option.task.clean": "clean"
+    },
+    "es": {
+      "description": "Entorno completo de desarrollo Android en Ubuntu 26.04: OpenJDK, Android SDK ARM64 (aapt2, aidl, zipalign, adb, d8, apksigner), NDK 27/28 opcional con CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (VS Code en navegador), Node.js 22 LTS, Pi-Agent y bansos-router con la extensión pi-bansos-router preinstalada.",
+      "action.open_ide": "Abrir Android IDE (code-server)",
+      "action.open_pi": "Abrir Pi-Agent (pi-bansos-router)",
+      "action.new_project": "Nuevo proyecto Android aquí...",
+      "action.build_apk": "Compilar tarea de Gradle...",
+      "action.open_shell": "Abrir consola del toolchain Android",
+      "action.doctor": "Verificar toolchain (android-doctor)",
+      "action.inspect_apk": "Inspeccionar APK (aapt2)",
+      "action.install_apk_adb": "Instalar APK con adb",
+      "action.ask_pi_on_file": "Preguntar a Pi-Agent sobre este archivo...",
+      "setting.all_storage": "Usar todo mi almacenamiento",
+      "setting.all_storage.description": "Desactivado: solo ve OM2/android-ide. Actívalo para editar proyectos en cualquier carpeta.",
+      "setting.jdk_version": "Versión de OpenJDK",
+      "setting.android_api": "Nivel de API Android",
+      "setting.ndk_version": "Android NDK (C/C++)",
+      "setting.ndk_version.description": "NDK para Linux ARM64 compilado desde LLVM (añade ~350 MB).",
+      "setting.include_hermes": "Incluir Hermes (React Native)",
+      "setting.install_kotlin": "Instalar compilador Kotlin 2.5.0",
+      "setting.install_gradle": "Instalar Gradle 8.13",
+      "setting.install_ide": "Instalar code-server (IDE VS Code)",
+      "setting.ide_port": "Puerto del IDE",
+      "setting.ide_auth": "Autenticación del IDE",
+      "setting.extra_packages": "Paquetes extra de Ubuntu",
+      "setting.app_name": "Nombre del proyecto",
+      "setting.package_name": "Nombre del paquete",
+      "setting.task": "Tarea de Gradle",
+      "setting.prompt": "Instrucción para Pi-Agent",
+      "option.ndk_version.27": "NDK 27.1 (LLVM 18)",
+      "option.ndk_version.28": "NDK 28.2",
+      "option.ndk_version.none": "Ninguno (ahorra ~350 MB)",
+      "option.ide_auth.none": "Sin contraseña (solo localhost)",
+      "option.ide_auth.password": "Con contraseña",
+      "option.task.assembleDebug": "assembleDebug (APK Debug)",
+      "option.task.assembleRelease": "assembleRelease (APK Release)",
+      "option.task.bundleRelease": "bundleRelease (AAB)",
+      "option.task.clean": "clean (limpiar)"
+    }
+  }
+}

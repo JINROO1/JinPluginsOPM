@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "name": "Personal OpenManager Plugins",
+  "description": "Personal plugins (.omplugin) and themes (.omtheme) for OpenManager",
+  "homepage": "https://github.com/OWNER/REPO",
+  "items": [],
+  "tools": [
+    {
+      "format": "omplugin",
+      "id": "org.personal.android-ide",
+      "name": "Android IDE + Pi-Agent",
+      "version": "1.0.0",
+      "author": "personal",
+      "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), optional NDK 27/28 + CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (browser VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",
+      "downloadUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/dist/android-ide-1.0.0.omplugin",
+      "sha256": "c8f86b87c4d2a3ed0c454ba4cb0727f1d96963462414c0a04f0f9bb61376dbe8",
+      "sizeBytes": 32341,
+      "permissions": [
+        "terminal.exec",
+        "file.read",
+        "network.https"
+      ],
+      "tags": [
+        "plugin",
+        "android-ide"
+      ],
+      "category": "Development",
+      "iconUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/plugins/android-ide/icon.png?v=e656b3f0",
+      "settings": [
+        {
+          "key": "all_storage",
+          "title": "Use all my storage",
+          "type": "bool",
+          "defaultValue": "false",
+          "description": "Off: only sees OM2/android-ide. Turn on to edit projects anywhere on the phone."
+        },
+        {
+          "key": "jdk_version",
+          "title": "OpenJDK version",
+          "type": "select",
+          "defaultValue": "21",
+          "options": [
+            "21",
+            "17"
+          ],
+          "description": "JDK used by Gradle, Kotlin and Android cmdline-tools.",
+          "reinstall": true
+        },
+        {
+          "key": "android_api",
+          "title": "Android API level",
+          "type": "select",
+          "defaultValue": "36",
+          "options": [
+            "36",
+            "35",
+            "34"
+          ],
+          "description": "Android platform installed in /opt/android-sdk/platforms.",
+          "reinstall": true
+        },
+        {
+          "key": "ndk_version",
+          "title": "Android NDK (C/C++)",
+          "type": "select",
+          "defaultValue": "27",
+          "options": [
+            "27",
+            "28",
+            "none"
+          ],
+          "description": "ARM64 Linux NDK built from LLVM (adds ~350 MB download).",
+          "reinstall": true
+        },
+        {
+          "key": "include_hermes",
+          "title": "Include Hermes (React Native)",
+          "type": "bool",
+          "defaultValue": "false",
+          "description": "Downloads hermesc for ARM64 Linux (~1.6 MB).",
+          "reinstall": true
+        },
+        {
+          "key": "install_kotlin",
+          "title": "Install Kotlin compiler 2.5.0",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "Standalone kotlinc binary in /opt/kotlin (~91 MB).",
+          "reinstall": true
+        },
+        {
+          "key": "install_gradle",
+          "title": "Install Gradle 8.13",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "Global gradle binary in /opt/gradle (~135 MB).",
+          "reinstall": true
+        },
+        {
+          "key": "install_ide",
+          "title": "Install code-server (VS Code IDE)",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "Browser-based VS Code with Java, Kotlin, Gradle and XML extensions (~224 MB).",
+          "reinstall": true
+        },
+        {
+          "key": "ide_port",
+          "title": "IDE port",
+          "type": "int",
+          "defaultValue": "8080",
+          "description": "Local port where code-server listens (127.0.0.1)."
+        },
+        {
+          "key": "ide_auth",
+          "title": "IDE authentication",
+          "type": "select",
+          "defaultValue": "none",
+          "options": [
+            "none",
+            "password"
+          ],
+          "description": "Use password if you expose the IDE outside localhost."
+        },
+        {
+          "key": "extra_packages",
+          "title": "Extra Ubuntu packages",
+          "type": "string",
+          "defaultValue": "",
+          "description": "Optional apt packages separated by spaces.",
+          "reinstall": true
+        }
+      ],
+      "translations": {
+        "es": {
+          "description": "Entorno completo de desarrollo Android en Ubuntu 26.04: OpenJDK, Android SDK ARM64 (aapt2, aidl, zipalign, adb, d8, apksigner), NDK 27/28 opcional con CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (VS Code en navegador), Node.js 22 LTS, Pi-Agent y bansos-router con la extensión pi-bansos-router preinstalada."
+        }
+      },
+      "credit": {
+        "name": "android-sdk-linux-arm64 & bansos-router",
+        "author": "zhuwanhong / earendil-works / ihsan-ramadhan",
+        "url": "https://github.com/zhuwanhong/android-sdk-linux-arm64",
+        "license": "Apache-2.0 / MIT"
+      },
+      "minVersionCode": 259,
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "runtime": "system"
+    }
+  ]
+}

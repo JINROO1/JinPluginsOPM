@@ -12,7 +12,7 @@ JINROO1/JinPluginsOPM
 
 | Plugin | Versión | Tipo | OpenManager mín. |
 | :--- | :---: | :---: | :---: |
-| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.1.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) |
+| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.2.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) |
 
 ## Cómo añadir nuevos plugins o temas
 

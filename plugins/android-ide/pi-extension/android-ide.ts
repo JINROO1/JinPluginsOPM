@@ -1,0 +1,351 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { StringEnum } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { openSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const CS_PID_FILE = "/tmp/om-code-server.pid";
+const CS_LOG_FILE = "/tmp/om-code-server.log";
+const MAX_OUTPUT = 12_000;
+
+function trimOutput(text: string, fromEnd = true): string {
+  if (text.length <= MAX_OUTPUT) return text;
+  return fromEnd
+    ? `...[truncated ${text.length - MAX_OUTPUT} chars]...\n` + text.slice(-MAX_OUTPUT)
+    : text.slice(0, MAX_OUTPUT) + `\n...[truncated ${text.length - MAX_OUTPUT} chars]...`;
+}
+
+function runCmd(
+  bin: string,
+  args: string[],
+  cwd: string,
+  timeoutMs = 120_000,
+): Promise<{ code: number; output: string }> {
+  return new Promise((resolvePromise) => {
+    const child = spawn(bin, args, {
+      cwd,
+      env: { ...process.env, HOME: process.env.HOME || "/root" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    const onData = (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+      if (out.length > MAX_OUTPUT * 4) out = out.slice(-MAX_OUTPUT * 2);
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      resolvePromise({ code: 124, output: trimOutput(out + "\n[Timed out]") });
+    }, timeoutMs);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      resolvePromise({ code: 127, output: String(err) });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolvePromise({ code: code ?? 1, output: trimOutput(out.trim()) });
+    });
+  });
+}
+
+function findArtifacts(dir: string, exts: string[], depth = 0, acc: string[] = []): string[] {
+  if (depth > 6 || !existsSync(dir)) return acc;
+  try {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === ".gradle" || ent.name === "node_modules" || ent.name === ".git") continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) findArtifacts(full, exts, depth + 1, acc);
+      else if (exts.some((ext) => ent.name.toLowerCase().endsWith(ext))) acc.push(full);
+    }
+  } catch {
+    // ignore unreadable directories
+  }
+  return acc;
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getCodeServerStatus(): { running: boolean; pid?: number } {
+  if (!existsSync(CS_PID_FILE)) return { running: false };
+  const pid = Number(readFileSync(CS_PID_FILE, "utf8").trim());
+  if (Number.isFinite(pid) && pid > 0 && isPidAlive(pid)) return { running: true, pid };
+  try {
+    unlinkSync(CS_PID_FILE);
+  } catch {
+    // ignore
+  }
+  return { running: false };
+}
+
+function startCodeServer(dir: string, port: number, auth: "none" | "password"): string {
+  const st = getCodeServerStatus();
+  if (st.running) return `code-server already running (pid=${st.pid}) on http://127.0.0.1:${port}`;
+  if (!existsSync("/opt/code-server/bin/code-server")) {
+    return "code-server is not installed (enable install_ide in plugin settings).";
+  }
+  const outFd = openSync(CS_LOG_FILE, "a");
+  const child = spawn(
+    "/opt/code-server/bin/code-server",
+    ["--bind-addr", `127.0.0.1:${port}`, "--auth", auth, dir],
+    {
+      cwd: dir,
+      env: { ...process.env, HOME: "/root" },
+      detached: true,
+      stdio: ["ignore", outFd, outFd],
+    },
+  );
+  child.unref();
+  if (child.pid) writeFileSync(CS_PID_FILE, String(child.pid));
+  return `Started code-server (pid=${child.pid}) at http://127.0.0.1:${port} (folder: ${dir}, log: ${CS_LOG_FILE})`;
+}
+
+function stopCodeServer(): string {
+  const st = getCodeServerStatus();
+  if (!st.running || !st.pid) return "code-server is not running.";
+  try {
+    process.kill(st.pid, "SIGTERM");
+  } catch {
+    // ignore
+  }
+  try {
+    unlinkSync(CS_PID_FILE);
+  } catch {
+    // ignore
+  }
+  return `Stopped code-server (pid=${st.pid}).`;
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.on("session_start", async (_event, ctx) => {
+    const cs = getCodeServerStatus();
+    ctx.ui.notify(
+      `Android IDE ready | code-server: ${cs.running ? "ON" : "OFF"} | /android for status`,
+      "info",
+    );
+  });
+
+  pi.registerTool({
+    name: "android_status",
+    label: "Android Toolchain Status",
+    description: "Run android-doctor to inspect JDK, Android SDK, NDK, aapt2, apksigner, adb, Gradle, Kotlin, Node, Pi, Bansos Router, code-server, debug keystore, and aapt2 override.",
+    promptSnippet: "Check installed Android SDK/NDK/IDE/Bansos toolchain status",
+    parameters: Type.Object({}),
+    async execute(_id, _params, _signal, _onUpdate, ctx) {
+      const res = await runCmd("android-doctor", [], ctx.cwd, 30_000);
+      return { content: [{ type: "text", text: res.output || "(no output)" }], details: { exitCode: res.code } };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_create_project",
+    label: "Create Android Project",
+    description: "Scaffold a ready-to-build Android Kotlin + Gradle 8.13 project with android.aapt2FromMavenOverride, local.properties, and gradlew.",
+    promptSnippet: "Create a new Android Kotlin/Gradle project ready for ARM64 builds",
+    promptGuidelines: [
+      "Use android_create_project when starting a brand new Android app from scratch before adding features.",
+    ],
+    parameters: Type.Object({
+      appName: Type.String({ description: "Project folder/app name (e.g. FocusTimer)" }),
+      packageName: Type.String({ description: "Application ID / package (e.g. com.example.focustimer)" }),
+      apiLevel: Type.Optional(StringEnum(["34", "35", "36"] as const, { description: "Android compile/target API level (default 36)" })),
+      parentDir: Type.Optional(Type.String({ description: "Directory where the project folder will be created (default: current cwd)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const baseDir = params.parentDir ? resolve(ctx.cwd, params.parentDir) : ctx.cwd;
+      const res = await runCmd(
+        "android-new",
+        [params.appName, params.packageName, params.apiLevel || "36"],
+        baseDir,
+        120_000,
+      );
+      return {
+        content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }],
+        details: { exitCode: res.code, projectDir: join(baseDir, params.appName) },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_build",
+    label: "Build Android Project (Gradle)",
+    description: "Run a Gradle task (e.g. assembleDebug, assembleRelease, bundleRelease, testDebugUnitTest, lint, clean) in an Android project and list generated APK/AAB artifacts.",
+    promptSnippet: "Run Gradle build/test/lint tasks and locate output APKs/AABs",
+    promptGuidelines: [
+      "Use android_build after implementing or editing Android code to verify compilation and locate APKs.",
+      "If android_build fails, read the error lines, fix the source files, and re-run android_build until exitCode is 0.",
+    ],
+    parameters: Type.Object({
+      projectDir: Type.Optional(Type.String({ description: "Path to the Gradle project root (default: current cwd)" })),
+      task: Type.Optional(Type.String({ description: "Gradle task (default: assembleDebug)" })),
+      extraArgs: Type.Optional(Type.String({ description: "Optional extra Gradle flags (e.g. --stacktrace --offline)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const dir = params.projectDir ? resolve(ctx.cwd, params.projectDir) : ctx.cwd;
+      const task = params.task || "assembleDebug";
+      const res = await runCmd("android-build", [task, params.extraArgs || ""], dir, 600_000);
+      const artifacts = res.code === 0 ? findArtifacts(join(dir, "app", "build", "outputs"), [".apk", ".aab"]) : [];
+      const summary = artifacts.length ? `\n\nArtifacts:\n${artifacts.map((a) => `- ${a}`).join("\n")}` : "";
+      return {
+        content: [{ type: "text", text: `Exit ${res.code}\n${res.output}${summary}` }],
+        details: { exitCode: res.code, artifacts },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_inspect_apk",
+    label: "Inspect & Verify APK",
+    description: "Inspect APK metadata (package, version, permissions, launcher activity, SDK levels) using aapt2 and verify signatures with apksigner.",
+    promptSnippet: "Inspect APK badging metadata and verify signature",
+    parameters: Type.Object({
+      apkPath: Type.String({ description: "Path to the .apk file" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const apk = resolve(ctx.cwd, params.apkPath);
+      const badging = await runCmd("aapt2", ["dump", "badging", apk], ctx.cwd, 30_000);
+      const sig = await runCmd("apksigner", ["verify", "--print-certs", apk], ctx.cwd, 30_000);
+      return {
+        content: [{ type: "text", text: `=== aapt2 dump badging (exit ${badging.code}) ===\n${badging.output}\n\n=== apksigner verify (exit ${sig.code}) ===\n${sig.output}` }],
+        details: { badgingExit: badging.code, verifyExit: sig.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_sign_apk",
+    label: "Zipalign & Sign APK",
+    description: "Zipalign and sign an APK using android-sign and the debug keystore (/root/.android/debug.keystore).",
+    promptSnippet: "Zipalign and sign an APK with debug keystore",
+    parameters: Type.Object({
+      apkPath: Type.String({ description: "Path to the unsigned or re-built .apk file" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const apk = resolve(ctx.cwd, params.apkPath);
+      const res = await runCmd("android-sign", [apk], ctx.cwd, 60_000);
+      return {
+        content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }],
+        details: { exitCode: res.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_adb",
+    label: "ADB Device Control",
+    description: "Run adb commands to list/connect devices, install APKs, launch activities, uninstall apps, or capture crash logs via logcat.",
+    promptSnippet: "Control connected Android device via adb (devices, install, logcat, shell)",
+    parameters: Type.Object({
+      args: Type.Array(Type.String(), { description: "Arguments passed directly to adb (e.g. ['devices'], ['install', '-r', 'app.apk'], ['logcat', '-d', '-t', '100'])" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const res = await runCmd("adb", params.args, ctx.cwd, 60_000);
+      return {
+        content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }],
+        details: { exitCode: res.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_sdk_install",
+    label: "Install Android SDK Package",
+    description: "Install an additional Android SDK package via sdkmanager (e.g. platforms;android-35).",
+    promptSnippet: "Install extra Android SDK packages with sdkmanager",
+    parameters: Type.Object({
+      packageId: Type.String({ description: "SDK package ID (e.g. platforms;android-35)" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const sdkRoot = process.env.ANDROID_HOME || "/opt/android-sdk";
+      const res = await runCmd("sdkmanager", [`--sdk_root=${sdkRoot}`, params.packageId], ctx.cwd, 300_000);
+      return {
+        content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }],
+        details: { exitCode: res.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_ide_control",
+    label: "Control code-server & Bansos Router",
+    description: "Start, stop, or inspect the local code-server browser IDE (127.0.0.1:8080) and bansos-router daemon (127.0.0.1:17070).",
+    promptSnippet: "Start, stop, or check code-server IDE and bansos-router",
+    parameters: Type.Object({
+      action: StringEnum(["status", "start_ide", "stop_ide", "start_bansos", "bansos_models"] as const),
+      folder: Type.Optional(Type.String({ description: "Project folder for code-server (default: current cwd)" })),
+      port: Type.Optional(Type.Number({ description: "Port for code-server (default: 8080)" })),
+      auth: Type.Optional(StringEnum(["none", "password"] as const, { description: "Auth mode for code-server" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (params.action === "start_ide") {
+        const dir = params.folder ? resolve(ctx.cwd, params.folder) : ctx.cwd;
+        const msg = startCodeServer(dir, params.port || 8080, params.auth || "none");
+        return { content: [{ type: "text", text: msg }], details: {} };
+      }
+      if (params.action === "stop_ide") {
+        return { content: [{ type: "text", text: stopCodeServer() }], details: {} };
+      }
+      if (params.action === "start_bansos") {
+        const res = await runCmd("bansos", ["start", "--bg"], ctx.cwd, 20_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}\nDashboard: http://127.0.0.1:17070` }], details: {} };
+      }
+      if (params.action === "bansos_models") {
+        const res = await runCmd("bansos", ["models"], ctx.cwd, 20_000);
+        return { content: [{ type: "text", text: res.output || "(no models)" }], details: {} };
+      }
+      const cs = getCodeServerStatus();
+      const bs = spawnSync("bansos", ["status"], { encoding: "utf8" });
+      return {
+        content: [{
+          type: "text",
+          text: `code-server: ${cs.running ? `RUNNING (pid=${cs.pid})` : "STOPPED"}\nbansos-router: ${(bs.stdout || bs.stderr || "unknown").trim()}`,
+        }],
+        details: {},
+      };
+    },
+  });
+
+  pi.registerCommand("android", {
+    description: "Show Android IDE toolchain, code-server and bansos-router status",
+    handler: async (_args, ctx) => {
+      const res = await runCmd("android-doctor", [], ctx.cwd, 30_000);
+      const cs = getCodeServerStatus();
+      ctx.ui.notify(
+        `code-server: ${cs.running ? `ON (pid=${cs.pid})` : "OFF"}\n${res.output}`,
+        "info",
+      );
+    },
+  });
+
+  pi.registerCommand("android-ide", {
+    description: "Control code-server: /android-ide [start|stop|status]",
+    handler: async (args, ctx) => {
+      const sub = (args || "status").trim();
+      if (sub === "start") ctx.ui.notify(startCodeServer(ctx.cwd, 8080, "none"), "info");
+      else if (sub === "stop") ctx.ui.notify(stopCodeServer(), "info");
+      else {
+        const cs = getCodeServerStatus();
+        ctx.ui.notify(cs.running ? `code-server ON (pid=${cs.pid})` : "code-server OFF", "info");
+      }
+    },
+  });
+
+  pi.registerCommand("android-build", {
+    description: "Run Gradle build: /android-build [task]",
+    handler: async (args, ctx) => {
+      const task = (args || "assembleDebug").trim();
+      ctx.ui.notify(`Running gradle ${task}...`, "info");
+      const res = await runCmd("android-build", [task, ""], ctx.cwd, 600_000);
+      ctx.ui.notify(`Exit ${res.code}\n${res.output.slice(-600)}`, res.code === 0 ? "info" : "error");
+    },
+  });
+}

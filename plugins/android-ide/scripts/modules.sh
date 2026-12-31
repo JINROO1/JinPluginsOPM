@@ -5,7 +5,7 @@ set -e
 
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
-[ -f /etc/profile.d/android-ide.sh ] && . /etc/profile.d/android-ide.sh
+if [ -f /etc/profile.d/android-ide.sh ]; then . /etc/profile.d/android-ide.sh || true; fi
 
 MOD_PROFILE=/etc/profile.d/android-ide-modules.sh
 ARCH=$(uname -m)
@@ -26,14 +26,14 @@ write_profile() {
 export GOPATH=/root/go
 export CARGO_HOME=/root/.cargo
 export RUSTUP_HOME=/root/.rustup
-[ -d /root/.cargo/bin ] && PATH="/root/.cargo/bin:$PATH"
-[ -d /opt/go/bin ] && PATH="/opt/go/bin:$PATH"
-[ -d /root/go/bin ] && PATH="/root/go/bin:$PATH"
-[ -d /root/.local/bin ] && PATH="/root/.local/bin:$PATH"
-[ -d /opt/jadx/bin ] && PATH="/opt/jadx/bin:$PATH"
+if [ -d /root/.cargo/bin ]; then PATH="/root/.cargo/bin:$PATH"; fi
+if [ -d /opt/go/bin ]; then PATH="/opt/go/bin:$PATH"; fi
+if [ -d /root/go/bin ]; then PATH="/root/go/bin:$PATH"; fi
+if [ -d /root/.local/bin ]; then PATH="/root/.local/bin:$PATH"; fi
+if [ -d /opt/jadx/bin ]; then PATH="/opt/jadx/bin:$PATH"; fi
 export PATH
 EOF
-  . "$MOD_PROFILE"
+  . "$MOD_PROFILE" || true
 }
 
 cs_ext() {
@@ -167,12 +167,12 @@ install_mod() {
 show_status() {
   write_profile
   echo "--- Optional Modules (shared Ubuntu) ---"
-  [ -x /root/.cargo/bin/rustc ]   && echo "[OK] rust    $(/root/.cargo/bin/rustc --version)"          || echo "[--] rust    off"
-  [ -x /opt/go/bin/go ]           && echo "[OK] go      $(/opt/go/bin/go version)"                    || echo "[--] go      off"
-  command -v pnpm >/dev/null 2>&1 && echo "[OK] web_rn  pnpm $(pnpm -v)"                              || echo "[--] web_rn  off"
-  [ -x /root/.local/bin/uv ]      && echo "[OK] python  $(/root/.local/bin/uv --version)"             || echo "[--] python  off"
-  [ -x /usr/local/bin/caddy ]     && echo "[OK] server  caddy $(caddy version | head -n 1)"           || echo "[--] server  off"
-  [ -x /usr/local/bin/jadx ]      && echo "[OK] reverse jadx $(jadx --version 2>&1 | head -n 1)"      || echo "[--] reverse off"
+  [ -x /root/.cargo/bin/rustc ]   && echo "[OK] rust    $(/root/.cargo/bin/rustc --version 2>/dev/null || echo installed)" || echo "[--] rust    off"
+  [ -x /opt/go/bin/go ]           && echo "[OK] go      $(/opt/go/bin/go version 2>/dev/null || echo installed)"           || echo "[--] go      off"
+  command -v pnpm >/dev/null 2>&1 && echo "[OK] web_rn  pnpm $(pnpm -v 2>/dev/null || echo installed)"                     || echo "[--] web_rn  off"
+  [ -x /root/.local/bin/uv ]      && echo "[OK] python  $(/root/.local/bin/uv --version 2>/dev/null || echo installed)"    || echo "[--] python  off"
+  [ -x /usr/local/bin/caddy ]     && echo "[OK] server  caddy $(caddy version 2>/dev/null | head -n 1 || echo installed)"  || echo "[--] server  off"
+  [ -x /usr/local/bin/jadx ]      && echo "[OK] reverse jadx $(jadx --version 2>&1 | head -n 1 || echo installed)"         || echo "[--] reverse off"
 }
 
 show_live() {

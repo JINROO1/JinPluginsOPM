@@ -456,6 +456,13 @@ export default function (pi: ExtensionAPI) {
         const res = await runCmd(params.bin, params.args || [], workDir, 600_000);
         return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || "(no output)"}` }], details: { exitCode: res.code } };
       }
+      try {
+        if (existsSync("/etc/profile.d") && !existsSync("/etc/profile.d/android-ide-modules.sh")) {
+          writeFileSync("/etc/profile.d/android-ide-modules.sh", "# created by android-ide\n");
+        }
+      } catch {
+        // ignore if non-root
+      }
       const args = params.action === "status"
         ? ["status"]
         : [params.action, params.module || "status"];

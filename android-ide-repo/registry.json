@@ -9,12 +9,12 @@
       "format": "omplugin",
       "id": "org.personal.android-ide",
       "name": "Android IDE + Pi-Agent",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "personal",
-      "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), optional NDK 27/28 + CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (browser VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",
-      "downloadUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/dist/android-ide-1.0.0.omplugin",
-      "sha256": "c8f86b87c4d2a3ed0c454ba4cb0727f1d96963462414c0a04f0f9bb61376dbe8",
-      "sizeBytes": 32341,
+      "description": "Full Android development environment inside Ubuntu 26.04: OpenJDK, ARM64 Android SDK (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore, optional NDK 27/28 + CMake/Ninja/LLDB/clangd, Kotlin 2.5, Gradle 8.13 (auto gradlew), Hermes, preconfigured code-server (VS Code IDE), Node.js 22 LTS, Pi-Agent and bansos-router with pi-bansos-router preinstalled.",
+      "downloadUrl": "https://raw.githubusercontent.com/OWNER/REPO/main/dist/android-ide-1.1.0.omplugin",
+      "sha256": "6e4038539bc2f240828211d9ea341aef560822d5f1a4b0a6285e691544519286",
+      "sizeBytes": 35176,
       "permissions": [
         "terminal.exec",
         "file.read",
@@ -69,7 +69,7 @@
             "28",
             "none"
           ],
-          "description": "ARM64 Linux NDK built from LLVM (adds ~350 MB download).",
+          "description": "ARM64 Linux NDK built from LLVM + clangd IDE extension (adds ~350 MB).",
           "reinstall": true
         },
         {
@@ -93,15 +93,22 @@
           "title": "Install Gradle 8.13",
           "type": "bool",
           "defaultValue": "true",
-          "description": "Global gradle binary in /opt/gradle (~135 MB).",
+          "description": "Global gradle binary in /opt/gradle (~137 MB).",
           "reinstall": true
+        },
+        {
+          "key": "gradle_args",
+          "title": "Extra Gradle flags",
+          "type": "string",
+          "defaultValue": "",
+          "description": "Optional flags passed to android-build (e.g. --offline --info --stacktrace)."
         },
         {
           "key": "install_ide",
           "title": "Install code-server (VS Code IDE)",
           "type": "bool",
           "defaultValue": "true",
-          "description": "Browser-based VS Code with Java, Kotlin, Gradle and XML extensions (~224 MB).",
+          "description": "Preconfigured browser VS Code with Java, Kotlin, Gradle, XML and clangd (~224 MB).",
           "reinstall": true
         },
         {
@@ -109,7 +116,7 @@
           "title": "IDE port",
           "type": "int",
           "defaultValue": "8080",
-          "description": "Local port where code-server listens (127.0.0.1)."
+          "description": "Local port where code-server listens (127.0.0.1). Applied immediately."
         },
         {
           "key": "ide_auth",
@@ -120,7 +127,7 @@
             "none",
             "password"
           ],
-          "description": "Use password if you expose the IDE outside localhost."
+          "description": "Use password if you expose the IDE outside localhost. Applied immediately."
         },
         {
           "key": "extra_packages",
@@ -133,7 +140,7 @@
       ],
       "translations": {
         "es": {
-          "description": "Entorno completo de desarrollo Android en Ubuntu 26.04: OpenJDK, Android SDK ARM64 (aapt2, aidl, zipalign, adb, d8, apksigner), NDK 27/28 opcional con CMake/Ninja/LLDB, Kotlin 2.5, Gradle 8.13, Hermes, code-server (VS Code en navegador), Node.js 22 LTS, Pi-Agent y bansos-router con la extensión pi-bansos-router preinstalada."
+          "description": "Entorno completo de desarrollo Android en Ubuntu 26.04: OpenJDK, Android SDK ARM64 (aapt2, aidl, zipalign, adb, d8, apksigner), debug keystore automático, NDK 27/28 opcional con CMake/Ninja/LLDB/clangd, Kotlin 2.5, Gradle 8.13 (gradlew automático), Hermes, code-server preconfigurado, Node.js 22 LTS, Pi-Agent y bansos-router con pi-bansos-router preinstalada."
         }
       },
       "credit": {

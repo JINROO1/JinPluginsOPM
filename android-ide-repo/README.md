@@ -6,7 +6,7 @@ Repositorio personal de plugins (`.omplugin`) y temas (`.omtheme`) para **OpenMa
 
 | Plugin | Versión | Tipo | OpenManager mín. | Descripción |
 | :--- | :---: | :---: | :---: | :--- |
-| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.0.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) | Toolchain Android ARM64/x86_64 completa (`aapt2`, `adb`, `d8`, `apksigner`, NDK 27/28, CMake, Ninja, LLDB, Kotlin 2.5, Gradle 8.13, Hermes opcional), `code-server` (VS Code en navegador) y **Pi-Agent** con **`bansos-router` + `pi-bansos-router`**. |
+| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `1.1.0` | `system` (Ubuntu 26.04) | `3.8.20` (`259`) | Toolchain Android ARM64/x86_64 completa (`aapt2`, `adb`, `d8`, `apksigner`, `android-sign`, debug keystore automático, NDK 27/28 + `clangd`, CMake, Ninja, LLDB, Kotlin 2.5, Gradle 8.13 con `gradlew` automático, Hermes opcional), `code-server` preconfigurado y **Pi-Agent** con **`bansos-router` + `pi-bansos-router`**. |
 
 ## Cómo publicar este repositorio en GitHub
 
@@ -34,7 +34,7 @@ Repositorio personal de plugins (`.omplugin`) y temas (`.omtheme`) para **OpenMa
 2. Escribe `TU-USUARIO/TU-REPO` (o la URL completa de GitHub).
 3. Abre **Android IDE + Pi-Agent** e instálalo.
 
-> Para probar cambios sin subir a GitHub, usa **Menú ⋮ → Importar archivo** y selecciona `dist/android-ide-1.0.0.omplugin`.
+> Para probar cambios sin subir a GitHub, usa **Menú ⋮ → Importar archivo** y selecciona `dist/android-ide-1.1.0.omplugin`.
 
 ## Cómo añadir nuevos plugins o temas
 

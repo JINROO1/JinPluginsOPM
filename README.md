@@ -12,7 +12,7 @@ JINROO1/JinPluginsOPM
 
 | Plugin | Versión | Tipo | OpenManager mín. |
 | :--- | :---: | :---: | :---: |
-| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `2.1.0` | `system` (Ubuntu 26.04 modular) | `3.8.20` (`259`) |
+| **Android IDE + Pi-Agent** (`org.personal.android-ide`) | `2.1.1` | `system` (Ubuntu 26.04 modular) | `3.8.20` (`259`) |
 
 > **Entorno modular (un solo Ubuntu)**: desde `2.0.0` puedes activar bajo demanda —sin duplicar Ubuntu— los módulos **Rust**, **Go**, **Web / React Native (Expo)**, **Python Data & API (`uv`/`ruff`)**, **Self-Hosting (`caddy` + `cloudflared` + `sqlite3`)**, **Ingeniería inversa APK (`jadx` + `apktool`)** y **Blood** (`v0.0.28`, `clang` + `lld`) desde los ajustes o con `android-modules install <módulo>`. Todos vienen **apagados por defecto**.
 > **Comprobar y actualizar todo**: desde `2.1.0`, tanto OpenManager (acciones **Comprobar actualizaciones de herramientas** y **Actualizar todas las herramientas...**) como Pi-Agent (`android_modules` con `check_updates`/`update` y `/android-update`) pueden comprobar y actualizar herramientas base y módulos instalados.

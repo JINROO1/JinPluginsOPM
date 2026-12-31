@@ -23,6 +23,7 @@ function buildEnv(): NodeJS.ProcessEnv {
     "/root/go/bin",
     "/root/.local/bin",
     "/opt/jadx/bin",
+    "/root/.blood/bin",
     "/opt/node/bin",
     "/opt/gradle/bin",
     "/opt/kotlin/bin",
@@ -39,6 +40,7 @@ function buildEnv(): NodeJS.ProcessEnv {
     GOPATH: process.env.GOPATH || "/root/go",
     CARGO_HOME: process.env.CARGO_HOME || "/root/.cargo",
     RUSTUP_HOME: process.env.RUSTUP_HOME || "/root/.rustup",
+    BLOOD_HOME: process.env.BLOOD_HOME || "/root/.blood",
     ANDROID_HOME: process.env.ANDROID_HOME || "/opt/android-sdk",
     ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT || "/opt/android-sdk",
     GRADLE_HOME: process.env.GRADLE_HOME || "/opt/gradle",
@@ -437,13 +439,14 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "android_modules",
-    label: "Manage & Run Optional Dev Modules",
-    description: "Inspect, install, remove, or run any optional dev module (rust, go, web_rn, python, server, reverse) inside the shared Ubuntu 26.04 rootfs with refreshed module PATH immediately (no Pi restart needed).",
-    promptSnippet: "Check, install, remove, or run Rust/Go/Web/Python/Server/APK-reverse modules",
+    label: "Manage, Check & Update Dev Tools/Modules",
+    description: "Inspect, install, remove, run, check updates, or update all base tools and optional dev modules (rust, go, web_rn, python, server, reverse, blood) inside the shared Ubuntu 26.04 rootfs with refreshed module PATH immediately (no Pi restart needed).",
+    promptSnippet: "Check, install, remove, run, check updates, or update all tools and modules (incl. Blood)",
     parameters: Type.Object({
-      action: StringEnum(["status", "install", "remove", "run"] as const),
-      module: Type.Optional(StringEnum(["rust", "go", "web_rn", "python", "server", "reverse", "all"] as const, { description: "Target module for install/remove" })),
-      bin: Type.Optional(Type.String({ description: "Executable to run when action='run' (e.g. cargo, go, pnpm, expo, uv, ruff, http, sqlite3, caddy, cloudflared, jadx, apktool)" })),
+      action: StringEnum(["status", "install", "remove", "run", "check_updates", "update"] as const),
+      module: Type.Optional(StringEnum(["rust", "go", "web_rn", "python", "server", "reverse", "blood", "all"] as const, { description: "Target module for install/remove" })),
+      target: Type.Optional(StringEnum(["all", "scripts", "apt", "node", "kotlin", "gradle", "code_server", "pi", "bansos", "sdk", "rust", "go", "web_rn", "python", "server", "reverse", "blood"] as const, { description: "Target tool/module for action='update' (default: all)" })),
+      bin: Type.Optional(Type.String({ description: "Executable to run when action='run' (e.g. cargo, go, pnpm, expo, uv, ruff, http, sqlite3, caddy, cloudflared, jadx, apktool, blood)" })),
       args: Type.Optional(Type.Array(Type.String(), { description: "Arguments array passed to bin when action='run'" })),
       cwd: Type.Optional(Type.String({ description: "Working directory for action='run' (default: current cwd)" })),
     }),
@@ -465,8 +468,12 @@ export default function (pi: ExtensionAPI) {
       }
       const args = params.action === "status"
         ? ["status"]
-        : [params.action, params.module || "status"];
-      const res = await runCmd("android-modules", args, ctx.cwd, 600_000);
+        : params.action === "check_updates"
+          ? ["check-updates"]
+          : params.action === "update"
+            ? ["update", params.target || params.module || "all"]
+            : [params.action, params.module || "status"];
+      const res = await runCmd("android-modules", args, ctx.cwd, 900_000);
       return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
     },
   });
@@ -602,6 +609,17 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(`Running gradle ${task}...`, "info");
       const res = await runCmd("android-build", [task, ""], ctx.cwd, 600_000);
       ctx.ui.notify(`Exit ${res.code}\n${res.output.slice(-600)}`, res.code === 0 ? "info" : "error");
+    },
+  });
+
+  pi.registerCommand("android-update", {
+    description: "Check or update all plugin tools: /android-update [check|all|<tool>]",
+    handler: async (args, ctx) => {
+      const sub = (args || "check").trim();
+      const cmdArgs = sub === "check" || sub === "check-updates" ? ["check-updates"] : ["update", sub];
+      ctx.ui.notify(`Running android-modules ${cmdArgs.join(" ")}...`, "info");
+      const res = await runCmd("android-modules", cmdArgs, ctx.cwd, 900_000);
+      ctx.ui.notify(`Exit ${res.code}\n${res.output.slice(-1200)}`, res.code === 0 ? "info" : "error");
     },
   });
 }

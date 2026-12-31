@@ -21,9 +21,10 @@ You are running inside OpenManager's **Android IDE + Pi-Agent** environment (Ubu
 - `android_adb` — run `adb` (`devices`, `install`, `shell`, `logcat`, `connect`)
 - `android_sdk_install` — install extra SDK packages via `sdkmanager`
 - `android_ide_control` — start/stop/check `code-server` and inspect/toggle `pi-bansos` relay & WARP (`relay_status`, `relay_on`, `relay_off`, `relay_use`, `warp_on`, `warp_off`, `bansos_models`)
-- `android_modules` — inspect/install/remove/run optional shared-Ubuntu modules (`rust`, `go`, `web_rn`, `python`, `server`, `reverse`) immediately with refreshed module `PATH` (no Pi restart needed)
+- `android_modules` — inspect, install, remove, run, check updates (`check_updates`), or update (`update`, `target: "all"` or specific tool) across base tools (`scripts`, `apt`, `node`, `kotlin`, `gradle`, `code_server`, `pi`, `bansos`, `sdk`) and optional shared-Ubuntu modules (`rust`, `go`, `web_rn`, `python`, `server`, `reverse`, `blood`) with refreshed `PATH` immediately (no Pi restart needed). On older ARM64 CPUs where `blood` fails to run, export `BLOOD_CPU=generic`.
 - `android_apk_reverse` — decompile/decode/rebuild APKs with `jadx` and `apktool` (pairs with `android_sign_apk`, `android_inspect_apk`, `android_adb`)
 - `android_server_control` — start/stop/status background `caddy` server and `cloudflared` quick tunnel (`trycloudflare.com`)
+- Slash commands: `/android`, `/android-ide [start|stop|status]`, `/android-build [task]`, `/android-update [check|all|<tool>]`
 
 ## Mandatory ARM64 Rules
 1. **Never remove** `android.aapt2FromMavenOverride` from `gradle.properties` or `/root/.gradle/gradle.properties` — Google only publishes x86_64 `aapt2` on Maven.

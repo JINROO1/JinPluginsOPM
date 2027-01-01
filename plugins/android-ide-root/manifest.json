@@ -4,7 +4,7 @@
   "minVersionCode": 259,
   "id": "org.personal.android-ide-root",
   "name": "Android IDE Root Helper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "JINROO1",
   "category": "Development",
   "icon": "icon.png",
@@ -29,7 +29,7 @@
       "icon": "terminal",
       "runner": {
         "kind": "terminal_command",
-        "commandTemplate": "setprop service.adb.tcp.port 5555 && stop adbd && start adbd && echo 'ADB TCP 5555 ON' && getprop service.adb.tcp.port",
+        "commandTemplate": "settings put global adb_enabled 1 2>/dev/null || true; setprop service.adb.tcp.port 5555 && stop adbd && sleep 1 && start adbd && sleep 2; echo port=$(getprop service.adb.tcp.port) svc=$(getprop init.svc.adbd) adb_enabled=$(settings get global adb_enabled 2>/dev/null); grep -i ':15B3 ' /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep ' 0A ' && echo 'OK: 5555 LISTENING' || echo 'WARN: 5555 NOT LISTENING'; ip -4 addr show wlan0 2>/dev/null | grep inet || true",
         "cwd": "{dir}"
       }
     },
@@ -51,7 +51,7 @@
       "icon": "terminal",
       "runner": {
         "kind": "terminal_command",
-        "commandTemplate": "id && echo port=$(getprop service.adb.tcp.port)",
+        "commandTemplate": "id; echo port=$(getprop service.adb.tcp.port) svc=$(getprop init.svc.adbd) adb_enabled=$(settings get global adb_enabled 2>/dev/null); grep -i ':15B3 ' /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep ' 0A ' && echo 'OK: 5555 LISTENING' || echo 'WARN: 5555 NOT LISTENING'; ip -4 addr show wlan0 2>/dev/null | grep inet || true",
         "cwd": "{dir}"
       }
     },

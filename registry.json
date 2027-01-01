@@ -8,12 +8,12 @@
       "format": "omplugin",
       "id": "org.personal.android-ide-root",
       "name": "Android IDE Root Helper",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "JINROO1",
       "description": "Companion root helper for Android IDE + Pi-Agent (no Linux container, so OpenManager allows forceRoot=true).\n\n1-tap actions in a real Root Terminal:\n• Enable ADB TCP 5555 — lets Pi-Agent connect (127.0.0.1:5555), install APKs, read logcat, and run adb shell su.\n• Disable ADB TCP — closes TCP debugging.\n• Check ADB TCP & root status — shows uid and service.adb.tcp.port.\n• Capture crash logs (logcat) — dumps recent errors directly as root.\n• Install APK via root (pm install -r) — 1-tap root APK install from any file.",
-      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-root-1.0.0.omplugin",
-      "sha256": "5892fe695ed6edae34e510474875007798dbd74f8109a6b29d047cd27e2b1d79",
-      "sizeBytes": 10184,
+      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-root-1.0.1.omplugin",
+      "sha256": "46756889d8d749ca874dec6627a745aa3fc4c6abfff8678b9b47fab6ab3126da",
+      "sizeBytes": 10804,
       "permissions": [
         "terminal.exec"
       ],

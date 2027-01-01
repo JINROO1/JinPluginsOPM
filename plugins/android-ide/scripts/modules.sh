@@ -625,6 +625,7 @@ adb_status() {
   target="${1:-$DEFAULT_ADB_TARGET}"
   echo "--- ADB & Real Android Root ---"
   echo "[i]  proot uid=0 is FAKE root (Ubuntu only, not Android su)."
+  echo "[i]  proot shares the phone network: 127.0.0.1 IS the phone itself."
   if ! command -v adb >/dev/null 2>&1; then
     echo "[--] adb binary missing"
     return 1
@@ -650,8 +651,8 @@ adb_status() {
       *) echo "[--] android root (via adb su): not granted to shell (grant 'Shell' / UID 2000 in Magisk/KernelSU/APatch if rooted)" ;;
     esac
   else
-    echo "     Rooted phone (one-time in OpenManager Root Terminal):"
-    echo "       su -c 'setprop service.adb.tcp.port 5555 && stop adbd && start adbd'"
+    echo "     Rooted phone (Android IDE Root Helper or OpenManager Root Terminal):"
+    echo "       settings put global adb_enabled 1; setprop service.adb.tcp.port 5555; stop adbd; sleep 1; start adbd"
     echo "     Non-root (Android 11+ Wireless Debugging):"
     echo "       android-env android-modules adb-pair 127.0.0.1:<pair_port> <code>"
     echo "       android-env android-modules adb-connect 127.0.0.1:<port>"

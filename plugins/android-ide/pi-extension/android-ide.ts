@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { Socket } from "node:net";
 
 const CS_PID_FILE = "/tmp/om-code-server.pid";
 const CS_LOG_FILE = "/tmp/om-code-server.log";
@@ -14,6 +15,7 @@ const CF_LOG_FILE = "/tmp/om-cloudflared.log";
 const PI_AGENT_DIR = "/root/.pi/agent";
 const BANSOS_STATE_FILE = join(PI_AGENT_DIR, "pi-bansos-relay-state.json");
 const BANSOS_MODELS_FILE = join(PI_AGENT_DIR, "bansos-models.json");
+const DEFAULT_ADB_TARGET = process.env.ANDROID_ADB_TARGET || "127.0.0.1:5555";
 const MAX_OUTPUT = 12_000;
 
 function buildEnv(): NodeJS.ProcessEnv {
@@ -43,10 +45,57 @@ function buildEnv(): NodeJS.ProcessEnv {
     BLOOD_HOME: process.env.BLOOD_HOME || "/root/.blood",
     ANDROID_HOME: process.env.ANDROID_HOME || "/opt/android-sdk",
     ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT || "/opt/android-sdk",
+    ANDROID_ADB_TARGET: process.env.ANDROID_ADB_TARGET || DEFAULT_ADB_TARGET,
     GRADLE_HOME: process.env.GRADLE_HOME || "/opt/gradle",
     KOTLIN_HOME: process.env.KOTLIN_HOME || "/opt/kotlin",
     PATH: merged,
   };
+}
+
+function isTcpPortOpen(target: string, timeoutMs = 600): Promise<boolean> {
+  const idx = target.lastIndexOf(":");
+  if (idx <= 0) return Promise.resolve(false);
+  const host = target.slice(0, idx);
+  const port = Number(target.slice(idx + 1));
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return Promise.resolve(false);
+  return new Promise((done) => {
+    const sock = new Socket();
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      sock.destroy();
+      done(ok);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once("connect", () => finish(true));
+    sock.once("timeout", () => finish(false));
+    sock.once("error", () => finish(false));
+    sock.connect(port, host);
+  });
+}
+
+function shellQuote(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+async function hasConnectedAdbDevice(cwd: string): Promise<boolean> {
+  const res = await runCmd("adb", ["devices"], cwd, 10_000);
+  if (res.code !== 0) return false;
+  return res.output
+    .split(/\r?\n/)
+    .slice(1)
+    .some((line) => line.trim().split(/\s+/)[1] === "device");
+}
+
+async function ensureAdbConnected(cwd: string, target?: string): Promise<boolean> {
+  if (await hasConnectedAdbDevice(cwd)) return true;
+  const addr = (target || process.env.ANDROID_ADB_TARGET || DEFAULT_ADB_TARGET).trim();
+  if (await isTcpPortOpen(addr)) {
+    await runCmd("adb", ["connect", addr], cwd, 15_000);
+    return hasConnectedAdbDevice(cwd);
+  }
+  return false;
 }
 
 interface BansosState {
@@ -220,12 +269,15 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "android_status",
     label: "Android Toolchain Status",
-    description: "Run android-doctor to inspect JDK, Android SDK, NDK, aapt2, apksigner, adb, Gradle, Kotlin, Node, Pi, pi-bansos (WARP/relay), code-server, debug keystore, and aapt2 override.",
-    promptSnippet: "Check installed Android SDK/NDK/IDE/pi-bansos toolchain status",
+    description: "Run android-doctor plus OpenManager storage R/W check, ADB status, and real Android root availability (adb shell su vs fake proot root).",
+    promptSnippet: "Check installed Android SDK/NDK/IDE/pi-bansos, storage R/W, ADB & real root status",
     parameters: Type.Object({}),
     async execute(_id, _params, _signal, _onUpdate, ctx) {
       const res = await runCmd("android-doctor", [], ctx.cwd, 30_000);
-      return { content: [{ type: "text", text: res.output || "(no output)" }], details: { exitCode: res.code } };
+      const st = await runCmd("android-modules", ["storage-status"], ctx.cwd, 15_000);
+      const adbSt = await runCmd("android-modules", ["adb-status", process.env.ANDROID_ADB_TARGET || DEFAULT_ADB_TARGET], ctx.cwd, 20_000);
+      const combined = [res.output, st.output, adbSt.output].filter(Boolean).join("\n\n");
+      return { content: [{ type: "text", text: combined || "(no output)" }], details: { exitCode: res.code } };
     },
   });
 
@@ -325,17 +377,114 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "android_adb",
     label: "ADB Device Control",
-    description: "Run adb commands to list/connect devices, install APKs, launch activities, uninstall apps, or capture crash logs via logcat.",
-    promptSnippet: "Control connected Android device via adb (devices, install, logcat, shell)",
+    description: "Run adb commands (devices, connect, pair, install, shell, logcat) with optional autoConnect to ANDROID_ADB_TARGET and optional asRoot via 'adb shell su -c' when Android root is granted to shell (UID 2000).",
+    promptSnippet: "Control Android device via adb (devices, install, logcat, shell, optional su root)",
     parameters: Type.Object({
       args: Type.Array(Type.String(), { description: "Arguments passed directly to adb (e.g. ['devices'], ['install', '-r', 'app.apk'], ['logcat', '-d', '-t', '100'])" }),
+      device: Type.Optional(Type.String({ description: "Optional adb serial/target (-s <serial>)" })),
+      autoConnect: Type.Optional(Type.Boolean({ description: "Auto-connect to ANDROID_ADB_TARGET (default 127.0.0.1:5555) if listening and no device is attached (default: true)" })),
+      asRoot: Type.Optional(Type.Boolean({ description: "Run shell command via 'adb shell su -c ...' when real Android root is granted to shell (UID 2000)" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
-      const res = await runCmd("adb", params.args, ctx.cwd, 60_000);
+      const first = (params.args[0] || "").trim();
+      const skipAuto = ["devices", "connect", "pair", "disconnect", "kill-server", "start-server", "version", "help"].includes(first);
+      if (params.autoConnect !== false && !skipAuto && !params.device) {
+        await ensureAdbConnected(ctx.cwd);
+      }
+      const prefix = params.device ? ["-s", params.device] : [];
+      let finalArgs: string[];
+      if (params.asRoot) {
+        const inner = first === "shell" ? params.args.slice(1) : params.args;
+        const cmdStr = inner.length === 1 ? inner[0] : inner.map(shellQuote).join(" ");
+        finalArgs = [...prefix, "shell", "su", "-c", cmdStr];
+      } else {
+        finalArgs = [...prefix, ...params.args];
+      }
+      const res = await runCmd("adb", finalArgs, ctx.cwd, 90_000);
       return {
         content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }],
         details: { exitCode: res.code },
       };
+    },
+  });
+
+  pi.registerTool({
+    name: "android_debug",
+    label: "Android Install, Debug & Real Root Bridge",
+    description: "Inspect OpenManager storage R/W access, ADB connection, and real Android root (via adb su — distinct from fake proot uid=0); pair/connect Wireless or local TCP ADB; install/launch/uninstall APKs; capture crash logcat; or execute real Android root commands via 'adb shell su -c'.",
+    promptSnippet: "Check storage R/W, connect/pair ADB, install/launch APKs, read logcat, or run adb su root commands",
+    parameters: Type.Object({
+      action: StringEnum(["status", "storage", "connect", "pair", "install", "launch", "uninstall", "logcat", "root_shell"] as const),
+      target: Type.Optional(Type.String({ description: "ADB host:port for connect/pair (default: ANDROID_ADB_TARGET or 127.0.0.1:5555)" })),
+      pairCode: Type.Optional(Type.String({ description: "6-digit pairing code for action='pair'" })),
+      apkPath: Type.Optional(Type.String({ description: "APK path for action='install'" })),
+      packageName: Type.Optional(Type.String({ description: "Android package name for action='launch' or 'uninstall'" })),
+      lines: Type.Optional(Type.Number({ description: "Max logcat lines for action='logcat' (default: 200)" })),
+      includeAllLogs: Type.Optional(Type.Boolean({ description: "Include all log priorities instead of errors/crashes only (default: false)" })),
+      command: Type.Optional(Type.String({ description: "Shell command for action='root_shell' (executed via adb shell su -c)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const addr = (params.target || process.env.ANDROID_ADB_TARGET || DEFAULT_ADB_TARGET).trim();
+      if (params.action === "storage") {
+        const res = await runCmd("android-modules", ["storage-status"], ctx.cwd, 15_000);
+        return { content: [{ type: "text", text: res.output }], details: { exitCode: res.code } };
+      }
+      if (params.action === "status") {
+        const st = await runCmd("android-modules", ["storage-status"], ctx.cwd, 15_000);
+        const adbSt = await runCmd("android-modules", ["adb-status", addr], ctx.cwd, 20_000);
+        return { content: [{ type: "text", text: `${st.output}\n\n${adbSt.output}` }], details: { exitCode: adbSt.code } };
+      }
+      if (params.action === "connect") {
+        const res = await runCmd("android-modules", ["adb-connect", addr], ctx.cwd, 25_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+      }
+      if (params.action === "pair") {
+        if (!params.target || !params.pairCode) {
+          return { content: [{ type: "text", text: "Provide 'target' (ip:pair_port) and 'pairCode' (6 digits) for action='pair'." }], details: { exitCode: 1 } };
+        }
+        const res = await runCmd("android-modules", ["adb-pair", addr, params.pairCode], ctx.cwd, 30_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+      }
+      if (params.action === "install") {
+        if (!params.apkPath) {
+          return { content: [{ type: "text", text: "Provide 'apkPath' for action='install'." }], details: { exitCode: 1 } };
+        }
+        const apk = resolve(ctx.cwd, params.apkPath);
+        const res = await runCmd("android-modules", ["adb-install", apk, addr], ctx.cwd, 120_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+      }
+      if (params.action === "launch") {
+        if (!params.packageName) {
+          return { content: [{ type: "text", text: "Provide 'packageName' for action='launch'." }], details: { exitCode: 1 } };
+        }
+        if (!(await ensureAdbConnected(ctx.cwd, addr))) {
+          const st = await runCmd("android-modules", ["adb-status", addr], ctx.cwd, 20_000);
+          return { content: [{ type: "text", text: `No ADB device connected.\n${st.output}` }], details: { exitCode: 1 } };
+        }
+        const res = await runCmd("adb", ["shell", "monkey", "-p", params.packageName, "-c", "android.intent.category.LAUNCHER", "1"], ctx.cwd, 30_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+      }
+      if (params.action === "uninstall") {
+        if (!params.packageName) {
+          return { content: [{ type: "text", text: "Provide 'packageName' for action='uninstall'." }], details: { exitCode: 1 } };
+        }
+        if (!(await ensureAdbConnected(ctx.cwd, addr))) {
+          const st = await runCmd("android-modules", ["adb-status", addr], ctx.cwd, 20_000);
+          return { content: [{ type: "text", text: `No ADB device connected.\n${st.output}` }], details: { exitCode: 1 } };
+        }
+        const res = await runCmd("adb", ["uninstall", params.packageName], ctx.cwd, 30_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
+      }
+      if (params.action === "logcat") {
+        const count = params.includeAllLogs ? "all" : String(params.lines || 200);
+        const res = await runCmd("android-modules", ["adb-logcat", count, addr], ctx.cwd, 30_000);
+        return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output || "(no matching log lines)"}` }], details: { exitCode: res.code } };
+      }
+      if (!params.command) {
+        return { content: [{ type: "text", text: "Provide 'command' for action='root_shell'." }], details: { exitCode: 1 } };
+      }
+      const res = await runCmd("android-modules", ["adb-root", addr, params.command], ctx.cwd, 60_000);
+      return { content: [{ type: "text", text: `Exit ${res.code}\n${res.output}` }], details: { exitCode: res.code } };
     },
   });
 

@@ -564,6 +564,150 @@ apply_settings() {
   npm cache clean --force >/dev/null 2>&1 || true
 }
 
+DEFAULT_ADB_TARGET="${ANDROID_ADB_TARGET:-127.0.0.1:5555}"
+
+adb_has_device() {
+  command -v adb >/dev/null 2>&1 || return 1
+  adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {found=1} END {exit !found}'
+}
+
+adb_port_open() {
+  target="${1:-$DEFAULT_ADB_TARGET}"
+  host="${target%:*}"
+  port="${target##*:}"
+  case "$port" in ''|*[!0-9]*) return 1 ;; esac
+  python3 -c 'import socket,sys
+s=socket.socket();s.settimeout(0.6)
+try: s.connect((sys.argv[1],int(sys.argv[2]))); sys.exit(0)
+except Exception: sys.exit(1)
+finally: s.close()' "$host" "$port" 2>/dev/null
+}
+
+storage_status() {
+  echo "--- Storage Access (OpenManager R/W) ---"
+  own="/storage/emulated/0/OM2/android-ide"
+  if [ -d /storage/emulated/0/Android ] || [ -d /storage/emulated/0/Download ] || [ -d /sdcard/Download ]; then
+    rw="read-only"
+    test_f="/storage/emulated/0/.om_rw_probe_$$"
+    if ( : > "$test_f" ) 2>/dev/null; then
+      rm -f "$test_f" 2>/dev/null || true
+      rw="read-write"
+    fi
+    echo "[OK] storage: FULL ($rw) — /storage & /sdcard mounted"
+  elif [ -d "$own" ]; then
+    rw="read-only"
+    test_f="$own/.om_rw_probe_$$"
+    if ( : > "$test_f" ) 2>/dev/null; then
+      rm -f "$test_f" 2>/dev/null || true
+      rw="read-write"
+    fi
+    echo "[--] storage: FOLDER ONLY ($rw) — $own"
+    echo "     Enable 'Use all my storage' (all_storage) in OpenManager plugin settings for full /storage & /sdcard R/W."
+  else
+    echo "[--] storage: not mounted (/storage & /sdcard unavailable)"
+  fi
+}
+
+adb_ensure_conn() {
+  target="${1:-$DEFAULT_ADB_TARGET}"
+  command -v adb >/dev/null 2>&1 || { echo "[!] adb not found"; return 1; }
+  if adb_has_device; then
+    return 0
+  fi
+  if adb_port_open "$target"; then
+    adb connect "$target" >/dev/null 2>&1 || true
+    sleep 1
+  fi
+  adb_has_device
+}
+
+adb_status() {
+  target="${1:-$DEFAULT_ADB_TARGET}"
+  echo "--- ADB & Real Android Root ---"
+  echo "[i]  proot uid=0 is FAKE root (Ubuntu only, not Android su)."
+  if ! command -v adb >/dev/null 2>&1; then
+    echo "[--] adb binary missing"
+    return 1
+  fi
+  devs=$(adb devices 2>/dev/null | awk 'NR>1 && NF>=2 {print $1 " (" $2 ")"}')
+  if [ -n "$devs" ]; then
+    echo "[OK] adb devices:"
+    printf '%s\n' "$devs" | sed 's/^/     /'
+  else
+    echo "[--] adb devices: none connected"
+  fi
+  if adb_port_open "$target"; then
+    echo "[OK] adb tcp $target: listening"
+  else
+    echo "[--] adb tcp $target: closed"
+  fi
+  if adb_has_device; then
+    sh_id=$(adb shell id 2>/dev/null | tr -d '\r' | head -n 1 || true)
+    echo "[OK] adb shell: ${sh_id:-connected}"
+    su_id=$(adb shell "su -c id" 2>/dev/null | tr -d '\r' | head -n 1 || true)
+    case "$su_id" in
+      *uid=0*) echo "[OK] android root (via adb su): $su_id" ;;
+      *) echo "[--] android root (via adb su): not granted to shell (grant 'Shell' / UID 2000 in Magisk/KernelSU/APatch if rooted)" ;;
+    esac
+  else
+    echo "     Rooted phone (one-time in OpenManager Root Terminal):"
+    echo "       su -c 'setprop service.adb.tcp.port 5555 && stop adbd && start adbd'"
+    echo "     Non-root (Android 11+ Wireless Debugging):"
+    echo "       android-env android-modules adb-pair 127.0.0.1:<pair_port> <code>"
+    echo "       android-env android-modules adb-connect 127.0.0.1:<port>"
+  fi
+}
+
+adb_connect_cmd() {
+  target="${1:-$DEFAULT_ADB_TARGET}"
+  command -v adb >/dev/null 2>&1 || { echo "[!] adb not found"; return 1; }
+  echo "[adb] Connecting to $target..."
+  adb connect "$target" || true
+  adb_status "$target"
+}
+
+adb_pair_cmd() {
+  addr="$1"; code="$2"
+  [ -n "$addr" ] && [ -n "$code" ] || { echo "Usage: android-modules adb-pair <ip:port> <code>"; return 1; }
+  command -v adb >/dev/null 2>&1 || { echo "[!] adb not found"; return 1; }
+  adb pair "$addr" "$code"
+}
+
+adb_install_cmd() {
+  apk="$1"; target="${2:-$DEFAULT_ADB_TARGET}"
+  [ -f "$apk" ] || { echo "Usage: android-modules adb-install <file.apk> [ip:port]"; return 1; }
+  if ! adb_ensure_conn "$target"; then
+    adb_status "$target"
+    return 1
+  fi
+  echo "[adb] Installing $apk..."
+  adb install -r "$apk"
+}
+
+adb_logcat_cmd() {
+  lines="${1:-200}"; target="${2:-$DEFAULT_ADB_TARGET}"
+  if ! adb_ensure_conn "$target"; then
+    adb_status "$target"
+    return 1
+  fi
+  case "$lines" in
+    --all|all) adb logcat -d -t 300 ;;
+    ''|*[!0-9]*) adb logcat -d -t 200 '*:E' AndroidRuntime:E ;;
+    *) adb logcat -d -t "$lines" '*:E' AndroidRuntime:E ;;
+  esac
+}
+
+adb_root_cmd() {
+  target="${1:-$DEFAULT_ADB_TARGET}"
+  shift 2>/dev/null || true
+  [ $# -gt 0 ] || { echo "Usage: android-modules adb-root <ip:port> <cmd...>"; return 1; }
+  if ! adb_ensure_conn "$target"; then
+    adb_status "$target"
+    return 1
+  fi
+  adb shell su -c "$*"
+}
+
 case "${1:-status}" in
   status)              show_status ;;
   live)                show_live ;;
@@ -572,5 +716,12 @@ case "${1:-status}" in
   remove)              remove_mod "$2" ;;
   check|check-updates) check_updates ;;
   update)              update_target "${2:-all}" ;;
-  *) echo "Usage: android-modules [status|live|apply|install <mod>|remove <mod>|check-updates|update [target|all]]"; exit 1 ;;
+  storage-status)      storage_status ;;
+  adb-status)          adb_status "$2" ;;
+  adb-connect)         adb_connect_cmd "$2" ;;
+  adb-pair)            adb_pair_cmd "$2" "$3" ;;
+  adb-install)         adb_install_cmd "$2" "$3" ;;
+  adb-logcat)          adb_logcat_cmd "$2" "$3" ;;
+  adb-root)            shift; adb_root_cmd "$@" ;;
+  *) echo "Usage: android-modules [status|live|apply|install <mod>|remove <mod>|check-updates|update [target|all]|storage-status|adb-status [addr]|adb-connect [addr]|adb-pair <addr> <code>|adb-install <apk> [addr]|adb-logcat [lines|all] [addr]|adb-root <addr> <cmd>]"; exit 1 ;;
 esac

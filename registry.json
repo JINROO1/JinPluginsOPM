@@ -3,18 +3,57 @@
   "name": "JinPluginsOPM",
   "description": "Personal plugins (.omplugin) and themes (.omtheme) for OpenManager",
   "homepage": "https://github.com/JINROO1/JinPluginsOPM",
-  "items": [],
+  "items": [
+    {
+      "format": "omplugin",
+      "id": "org.personal.android-ide-root",
+      "name": "Android IDE Root Helper",
+      "version": "1.0.0",
+      "author": "JINROO1",
+      "description": "Companion root helper for Android IDE + Pi-Agent (no Linux container, so OpenManager allows forceRoot=true).\n\n1-tap actions in a real Root Terminal:\n• Enable ADB TCP 5555 — lets Pi-Agent connect (127.0.0.1:5555), install APKs, read logcat, and run adb shell su.\n• Disable ADB TCP — closes TCP debugging.\n• Check ADB TCP & root status — shows uid and service.adb.tcp.port.\n• Capture crash logs (logcat) — dumps recent errors directly as root.\n• Install APK via root (pm install -r) — 1-tap root APK install from any file.",
+      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-root-1.0.0.omplugin",
+      "sha256": "5892fe695ed6edae34e510474875007798dbd74f8109a6b29d047cd27e2b1d79",
+      "sizeBytes": 10184,
+      "permissions": [
+        "terminal.exec"
+      ],
+      "tags": [
+        "plugin",
+        "android-ide-root"
+      ],
+      "category": "Development",
+      "iconUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/plugins/android-ide-root/icon.png?v=e656b3f0",
+      "settings": [
+        {
+          "key": "use_root",
+          "title": "Run actions in Root Terminal",
+          "type": "bool",
+          "defaultValue": "true",
+          "description": "Opens OpenManager's real Root Terminal for all helper actions (required for setprop/adbd, pm install and root logcat)."
+        }
+      ],
+      "translations": {
+        "en": {
+          "description": "Companion root helper for Android IDE + Pi-Agent (no Linux container, so OpenManager allows forceRoot=true).\n\n1-tap actions in a real Root Terminal:\n• Enable ADB TCP 5555 — lets Pi-Agent connect (127.0.0.1:5555), install APKs, read logcat, and run adb shell su.\n• Disable ADB TCP — closes TCP debugging.\n• Check ADB TCP & root status — shows uid and service.adb.tcp.port.\n• Capture crash logs (logcat) — dumps recent errors directly as root.\n• Install APK via root (pm install -r) — 1-tap root APK install from any file."
+        },
+        "es": {
+          "description": "Plugin auxiliar root para Android IDE + Pi-Agent (sin contenedor Linux, para que OpenManager permita abrir terminal con root real).\n\nAcciones en 1 toque desde terminal root:\n• Activar ADB TCP 5555 — permite a Pi-Agent conectarse (127.0.0.1:5555), instalar APKs, leer logcat y usar adb shell su.\n• Desactivar ADB TCP — cierra el puerto TCP.\n• Estado ADB TCP y root — muestra id y service.adb.tcp.port.\n• Capturar errores (logcat root) — lee errores recientes con root.\n• Instalar APK con root (pm install -r) — instala cualquier APK en 1 toque."
+        }
+      },
+      "minVersionCode": 259
+    }
+  ],
   "tools": [
     {
       "format": "omplugin",
       "id": "org.personal.android-ide",
       "name": "Android IDE + Pi-Agent",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "author": "JINROO1",
       "description": "Modular Android IDE & Dev Studio in a single Ubuntu 26.04: OpenJDK, ARM64 Android SDK, optional NDK 27/28, Kotlin 2.5, Gradle 8.13, code-server, Pi-Agent & pi-bansos (WARP /64 + relay ON).\nOptional modules (OFF by default, no duplicate Ubuntu): Rust, Go 1.27, Web/Expo, Python (uv/ruff), Self-Hosting (Caddy/cloudflared), APK Reverse (jadx/apktool), Blood (v0.0.28 + clang/lld).\n\nCommands (16):\n• android-ide [dir] [port] [auth] — Launch code-server IDE.\n• android-pi [--auto] — Pi-Agent with pi-bansos (WARP + relay) & tools.\n• android-new <name> <pkg> [api] — Scaffold ARM64 Kotlin/Gradle project.\n• android-build [task] [flags] — Run Gradle task (assembleDebug).\n• android-sign <file.apk> — Zipalign & sign APK (debug key).\n• android-env [--version|--relay|cmd] — Shell, relay/WARP, modules & updates.\n• android-doctor — Check SDK, NDK, Java, Pi, pi-bansos & modules.\n• pi — Pi-Agent CLI (/bansos, /android-update).\n• bansos — pi-bansos CLI (status, models, relay/warp).\n• adb — Android Debug Bridge (devices, install, logcat).\n• aapt2 — Inspect/compile Android resources & APKs.\n• apksigner — Sign & verify APK signatures.\n• gradle — Gradle 8.13 build system.\n• kotlinc — Standalone Kotlin 2.5 compiler.\n• sdkmanager — Manage Android SDK packages.\n• code-server — Browser VS Code IDE.\n\nUpdates: android-env android-modules check-updates | update all.",
-      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-2.2.0.omplugin",
-      "sha256": "0aaaf64bfb0a851d24eb8806bfa2d13c493735a1bf1cf375e9f624f94e4a3570",
-      "sizeBytes": 59186,
+      "downloadUrl": "https://raw.githubusercontent.com/JINROO1/JinPluginsOPM/main/packages/android-ide-2.2.1.omplugin",
+      "sha256": "5a4e317510db05516c92fc109a778239d93ab48963d2b371ee698997ad56d43e",
+      "sizeBytes": 59414,
       "permissions": [
         "terminal.exec",
         "file.read",
@@ -227,7 +266,7 @@
           "title": "ADB target (local/wireless)",
           "type": "string",
           "defaultValue": "127.0.0.1:5555",
-          "description": "Host:port used by ADB install/logcat/connect actions. Rooted phones: enable TCP 5555 once in OpenManager Root Terminal. Non-root: use Wireless Debugging port."
+          "description": "Rooted: install 'Android IDE Root Helper' from this repo or run in Root Terminal: su -c 'setprop service.adb.tcp.port 5555 && stop adbd && start adbd'. Non-root: enable Wireless Debugging, pair with Pair Wireless ADB, and enter its ip:port."
         }
       ],
       "translations": {
